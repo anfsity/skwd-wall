@@ -19,14 +19,15 @@ A lightweight, GPU-rendered wallpaper picker and manager for Windows, ported fro
 - **GPU-rendered transparent overlay** — Hardware-accelerated picker with multiple view modes (**Slices**, **Hex**, **Wall / Grid**, **Sandy**, **Depth**, **Hand**, **Collection**), filtering, sorting, tags, favourites, and colour palette previews. Works cleanly across mixed-DPI multi-monitor setups.
 - **Static wallpapers** — Native Windows wallpaper support with independent per-monitor placement (`fill`, `fit`, `center`, `stretch`, `tile`, `span`), custom background colours, and automatic conversion for formats like `.webp` and `.gif`.
 - **Built-in video wallpapers** — Hardware-accelerated desktop video playback via Windows Media Foundation without requiring Wallpaper Engine, supporting live per-monitor placement updates, audio mute/volume controls, manual pause, and auto-pause when fullscreen or maximized apps are in focus. Plays formats supported by your system codecs (H.264 `.mp4` / `.mkv` / `.mov` out of the box; HEVC / VP9 / AV1 when the corresponding Microsoft Store video extensions are installed).
-- **Optional Wallpaper Engine integration** — Automatically detects installed Wallpaper Engine and Steam Workshop libraries, lets you browse and apply Workshop items alongside local wallpapers, switch seamlessly between static, native video, and Wallpaper Engine wallpapers, and edit live **Scene Properties** inside the picker.
+- **Optional Wallpaper Engine & Steam Workshop integration** — Automatically detects installed Wallpaper Engine and local Steam Workshop libraries, lets you switch seamlessly between static, native video, and Wallpaper Engine wallpapers, and edit live **Scene Properties** inside the picker. When `skwd-steam.exe` (built from `skwd-deck`) is placed alongside `skwd-wall.exe` and Steam is running, you can also browse, preview, subscribe/download, and unsubscribe from Steam Workshop items directly in the picker.
+- **Built-in online wallpaper browser** — Search, preview, and download wallpapers directly from **Wallhaven** (including user collections), **Bing Daily**, **Unsplash**, and **Pexels** into your local library.
 - **Desktop integration** — System tray menu (including **Start with Windows** toggle and log/config shortcuts), silent tray launch (`--minimized`), automatic wallpaper restore on startup, single-instance wake, customizable global hotkey (`Ctrl+Win+T` by default), automatic folder watching, copy image/path to clipboard, and Recycle Bin deletion.
 
 ## Platform Support & Limitations
 
 - **Tested on Windows 10 (22H2).** On **Windows 11 24H2+**, the picker overlay, static wallpapers, and Wallpaper Engine integration work via standard Windows APIs, while the built-in native video wallpaper layer has not yet been verified on a Windows 11 24H2+ machine.
 - Wallpapers are unified across Windows virtual desktops (no per-virtual-desktop wallpapers).
-- Linux-only features from upstream (Wayland compositor integrations, desktop shader transitions, playlists/schedules daemon, semantic search, and Steam Workshop auto-unsubscribe) are not available on Windows.
+- Linux-only features from upstream (Wayland compositor integrations, desktop shader transitions, playlists/schedules daemon, semantic search, and YouTube `yt-dlp` download) are not available on Windows.
 
 ## Building from Source
 
@@ -48,7 +49,11 @@ git clone https://github.com/anfsity/skwd-paper.git
 git clone https://github.com/anfsity/skwd-iced-wgpu.git
 git clone https://github.com/liixini/skwd-lens.git
 
-cd skwd-wall
+# Optional: also build the Steam Workshop helper (installed automatically by install-windows.ps1)
+cd ..\skwd-deck
+cargo build --release -p skwd-steam
+
+cd ..\skwd-wall
 cargo build --release --bin skwd-wall
 ```
 
