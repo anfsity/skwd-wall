@@ -105,6 +105,9 @@ impl shader::Program<Message> for SceneProgram {
             Event::Window(window::Event::Resized(size)) => {
                 Some(Action::publish(Message::Viewport(size.width, size.height)))
             }
+            Event::Window(window::Event::Rescaled(_)) => {
+                Some(Action::publish(Message::Viewport(bounds.width, bounds.height)))
+            }
             Event::Mouse(mouse::Event::CursorMoved { .. }) => {
                 if !self.pointer_enabled {
                     return None;

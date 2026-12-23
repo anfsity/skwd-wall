@@ -158,10 +158,20 @@ pub(crate) fn update_inner(app: &mut App, message: Message) -> Task<Message> {
             ])
         }
         Message::Viewport(width, height) => {
+            if width <= 0.0 || height <= 0.0 {
+                return Task::none();
+            }
             app.scene.viewport = (width, height);
+            let small_changed = app.config.set_screen_width(width);
             let output = app.runtime_state.picker_output.clone();
             super::arrange::placement::select(app, output);
             app.apply_layout();
+            if small_changed {
+                app.snap_layout();
+            }
+            app.chrome.cache.clear();
+            app.chrome.bar.cache.clear();
+            app.chrome.snap_filter_bar();
             app.scene.touch();
             app.retick();
             Task::none()
