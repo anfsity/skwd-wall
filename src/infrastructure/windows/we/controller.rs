@@ -17,13 +17,14 @@ const COLD_START_WAIT: Duration = Duration::from_millis(1800);
 pub(in crate::infrastructure::windows) struct WeController {
     exe: Option<PathBuf>,
     active: bool,
+    active_monitors: Vec<usize>,
     muted: bool,
     paused: bool,
 }
 
 impl WeController {
     pub(in crate::infrastructure::windows) fn new(exe: Option<PathBuf>) -> Self {
-        Self { exe, active: false, muted: true, paused: false }
+        Self { exe, active: false, active_monitors: Vec::new(), muted: true, paused: false }
     }
 
     pub(in crate::infrastructure::windows) fn set_exe(&mut self, exe: Option<PathBuf>) {
@@ -78,7 +79,7 @@ impl WeController {
         };
 
         let was_running = is_we_running();
-        let mut iter = targets.into_iter();
+        let mut iter = targets.iter().copied();
         if !was_running
             && let Some(first_monitor) = iter.next()
         {
@@ -108,6 +109,7 @@ impl WeController {
         }
 
         self.active = true;
+        self.active_monitors = targets;
         self.paused = false;
         info!("wallpaper engine applied: {file_arg}");
         Ok(())
@@ -115,6 +117,7 @@ impl WeController {
 
     pub(in crate::infrastructure::windows) fn close_wallpaper(&mut self) {
         self.active = false;
+        self.active_monitors.clear();
         self.paused = false;
         let Some(exe) = self.exe.as_ref().filter(|p| p.is_file()) else {
             return;
@@ -168,7 +171,24 @@ impl WeController {
             return Ok(());
         }
         let encoded = format_apply_properties_arg(payload)?;
-        run_control(exe, &["-control", "applyProperties", "-properties", &encoded])
+        if self.active_monitors.is_empty() {
+            return run_control(exe, &["-control", "applyProperties", "-properties", &encoded]);
+        }
+        for &monitor in &self.active_monitors {
+            let mon_str = monitor.to_string();
+            run_control(
+                exe,
+                &[
+                    "-control",
+                    "applyProperties",
+                    "-monitor",
+                    &mon_str,
+                    "-properties",
+                    &encoded,
+                ],
+            )?;
+        }
+        Ok(())
     }
 }
 
@@ -216,7 +236,7 @@ fn wait_for_we_startup(timeout: Duration) {
     while start.elapsed() < timeout {
         if is_we_running() {
             // Give Wallpaper Engine's IPC window a short window to finish binding.
-            std::thread::sleep(Duration::from_millis(900));
+            std::thread::sleep(Duration::from_millis(1100));
             return;
         }
         std::thread::sleep(Duration::from_millis(50));

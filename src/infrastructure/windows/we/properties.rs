@@ -40,8 +40,13 @@ pub(in crate::infrastructure::windows) fn read_properties(
         let min = obj.get("min").and_then(Value::as_f64);
         let max = obj.get("max").and_then(Value::as_f64);
         let step = obj.get("step").and_then(Value::as_f64).or_else(|| {
-            (kind == we_property_kind::SLIDER && obj.get("editable").and_then(Value::as_bool) == Some(true))
-                .then_some(0.1)
+            if kind != we_property_kind::SLIDER {
+                return None;
+            }
+            if obj.get("fraction").and_then(Value::as_bool) == Some(false) {
+                return Some(1.0);
+            }
+            (obj.get("editable").and_then(Value::as_bool) == Some(true)).then_some(0.1)
         });
         let options = parse_combo_options(obj.get("options"));
 
@@ -103,7 +108,44 @@ fn format_property_label(name: &str, text: Option<&str>) -> String {
     if raw == "ui_browse_properties_scheme_color" {
         return String::from("Scheme color");
     }
-    raw.to_string()
+    let cleaned = strip_html_markup(raw);
+    if cleaned.is_empty() { name.to_string() } else { cleaned }
+}
+
+fn strip_html_markup(raw: &str) -> String {
+    if !raw.contains('<') && !raw.contains('&') {
+        return raw.trim().to_string();
+    }
+    let mut out = String::with_capacity(raw.len());
+    let mut chars = raw.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if ch == '<' {
+            let mut tag = String::new();
+            for next in chars.by_ref() {
+                if next == '>' {
+                    break;
+                }
+                tag.push(next);
+            }
+            let tag_name = tag.trim().trim_start_matches('/').to_ascii_lowercase();
+            if tag_name.starts_with("br") {
+                out.push_str(" / ");
+            } else {
+                out.push(' ');
+            }
+        } else {
+            out.push(ch);
+        }
+    }
+    let decoded = out
+        .replace("&amp;", "&")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&#39;", "'")
+        .replace("&nbsp;", " ");
+    let collapsed = decoded.split_whitespace().collect::<Vec<_>>().join(" ");
+    collapsed.trim_matches(|c: char| c == '/' || c.is_whitespace()).to_string()
 }
 
 fn parse_combo_options(raw: Option<&Value>) -> Vec<WePropertyOption> {
@@ -113,7 +155,7 @@ fn parse_combo_options(raw: Option<&Value>) -> Vec<WePropertyOption> {
     arr.iter()
         .filter_map(|entry| {
             let obj = entry.as_object()?;
-            let label = obj.get("label").and_then(Value::as_str)?.trim().to_string();
+            let label = strip_html_markup(obj.get("label").and_then(Value::as_str)?);
             let value = obj
                 .get("value")
                 .and_then(|v| {

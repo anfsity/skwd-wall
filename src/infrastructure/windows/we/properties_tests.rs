@@ -78,3 +78,34 @@ fn parses_we_project_properties_and_overrides() {
     assert_eq!(reset_payload["speed"], json!(1.0));
     assert_eq!(reset_payload["bloom"], json!(true));
 }
+
+#[test]
+fn strips_html_labels_and_infers_integer_slider_step() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    std::fs::write(
+        dir.path().join("project.json"),
+        r#"{
+            "title": "HTML Scene",
+            "type": "scene",
+            "general": {
+                "properties": {
+                    "av_count": {
+                        "order": 1,
+                        "text": "<hr/><p><big>Bar count<br/>可视化数量 &amp; 大小</big></p>",
+                        "type": "slider",
+                        "fraction": false,
+                        "min": 0,
+                        "max": 100,
+                        "value": 28
+                    }
+                }
+            }
+        }"#,
+    )
+    .expect("write project.json");
+
+    let rows = read_properties(dir.path(), None).expect("read_properties");
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].label, "Bar count / 可视化数量 & 大小");
+    assert_eq!(rows[0].step, Some(1.0));
+}
