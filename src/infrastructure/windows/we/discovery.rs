@@ -232,7 +232,7 @@ fn read_steam_registry_path() -> Option<PathBuf> {
     (!trimmed.is_empty()).then(|| PathBuf::from(trimmed.replace('/', r"\")))
 }
 
-fn normalize_win_path(path: &Path) -> PathBuf {
+pub(super) fn normalize_win_path(path: &Path) -> PathBuf {
     let canonical = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
     let text = canonical.to_string_lossy();
     if let Some(stripped) = text.strip_prefix(r"\\?\UNC\") {
