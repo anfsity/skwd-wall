@@ -232,15 +232,41 @@ impl PlaceSource<'_> {
 
     pub fn place(&self, key: &str) -> Place {
         let spec = spec(key);
+        #[cfg(all(target_os = "windows", not(test)))]
+        let linux_only = |section: &Section| {
+            matches!(
+                section.id.key,
+                super::wallpapers::NIRI
+                    | super::wallpapers::PLASMA
+                    | super::wallpapers::AWWW
+                    | super::colours::SHELLS
+                    | super::colours::LOCKS
+            )
+        };
+        let sections: Vec<Section> = composer(spec.key).map_or_else(Vec::new, |composed| {
+            (composed.compose)(self)
+                .into_iter()
+                .filter(|section| {
+                    #[cfg(all(target_os = "windows", not(test)))]
+                    {
+                        !linux_only(section)
+                    }
+                    #[cfg(not(all(target_os = "windows", not(test))))]
+                    {
+                        let _ = section;
+                        true
+                    }
+                })
+                .map(kept)
+                .collect()
+        });
         Place {
             key: spec.key,
             title: tr(spec.title),
             note: tr(spec.note),
             index_note: tr(spec.index_note),
             strip: STRIPPED.contains(&spec.key),
-            sections: composer(spec.key).map_or_else(Vec::new, |composed| {
-                (composed.compose)(self).into_iter().map(kept).collect()
-            }),
+            sections,
         }
     }
 
