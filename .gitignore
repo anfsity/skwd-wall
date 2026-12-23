@@ -1,37 +1,39 @@
-/target
+# Ignore everything at repository root by default; explicitly allow project paths.
+/*
 
-# profiling output
-/dhat-heap.json
+# Build & toolchain metadata
+!/.cargo/
+!/.ci/
+!/.dockerignore
+!/.forgejo/
+!/.github/
+!/.gitignore
+!/Cargo.lock
+!/Cargo.toml
+!/build.rs
+!/deny.toml
+!/flake.nix
+!/install.sh
+!/rust-toolchain.toml
+!/rustfmt.toml
 
-# mutants
-/mutants.out/
-/mutants.out.old/
+# Docs & licenses (AGENTS.md intentionally excluded)
+!/LICENSE
+!/LICENSES/
+!/LICENSING.md
+!/README.md
 
-# runtime/library databases
-*.sqlite
+# Source & assets
+!/assets/
+!/data/
+!/locales/
+!/scripts/
+!/shaders/
+!/src/
+!/tests/
 
-# packaging build artifacts (rebuilt by packaging scripts or CI)
-/packaging/*/out*/
-
-# nix build symlinks
-/result
-/result-*
-
-# profiling
-massif.out.*
-perf.data*
-
-/test-results*/
+# Ignore agent instructions and generated artifacts anywhere in the tree
+AGENTS.md
+agents.md
 __pycache__/
-
-# CI and release staging
-/artifacts/
-/dist/
-/*.cdx.json
-/*.lcov
-/clippy*.json
-/semgrep-*.json
-/cargo-geiger*.txt
-/semver-no-baseline.txt
-
-# analysis tool output
+*.sqlite
