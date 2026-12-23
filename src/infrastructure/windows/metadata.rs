@@ -11,6 +11,8 @@ pub(super) struct CachedAnalysis {
     pub filesize: i64,
     pub width: i64,
     pub height: i64,
+    #[serde(default)]
+    pub duration_ms: i64,
     pub hue: i64,
     pub sat: i64,
     pub richness: i64,

@@ -46,6 +46,13 @@ pub(super) fn generate_thumbnail_and_analysis(
     reader.limits(limits);
 
     let decoded = reader.decode().map_err(|err| format!("decode {}: {err}", source.display()))?;
+    finalize_thumbnail_and_analysis(&decoded, dest)
+}
+
+pub(super) fn finalize_thumbnail_and_analysis(
+    decoded: &image::DynamicImage,
+    dest: &Path,
+) -> Result<ImageAnalysis, String> {
     let width = i64::from(decoded.width());
     let height = i64::from(decoded.height());
 

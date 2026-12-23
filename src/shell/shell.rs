@@ -396,6 +396,7 @@ pub fn reload_windows_hotkey() {}
 
 #[cfg(target_os = "windows")]
 pub fn cleanup_on_exit() {
+    crate::infrastructure::windows::shutdown_video_wallpaper();
     super::windows_tray::cleanup_tray();
 }
 

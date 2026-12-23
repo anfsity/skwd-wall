@@ -16,6 +16,9 @@ use super::apply::{apply_static_wallpaper, enumerate_monitors, move_to_recycle_b
 use super::metadata::{CachedAnalysis, LibraryStore};
 use super::scanner::{PendingThumb, read_config_json, scan_library};
 use super::thumbnails::generate_thumbnail_and_analysis;
+use super::video::{
+    PlaybackPolicy, VideoPlayer, generate_video_thumbnail_and_analysis, playback_status_json,
+};
 use super::watcher::LibraryWatcher;
 
 const THUMB_WORKERS: usize = 4;
@@ -28,6 +31,7 @@ struct RpcCommand {
 
 #[derive(Default)]
 struct CurrentWallpaper {
+    kind: String,
     path: String,
     name: String,
     fill: String,
@@ -77,6 +81,8 @@ fn backend_loop(cmd_rx: &Receiver<RpcCommand>, wake_tx: &UnboundedSender<Wake>) 
     let cache_dir = PathBuf::from(skwd_config::cache_dir_of(&config));
     let store = Arc::new(Mutex::new(LibraryStore::load(&cache_dir)));
     let (thumb_tx, thumb_rx) = mpsc::channel::<PendingThumb>();
+    let video_player = VideoPlayer::start(wake_tx.clone());
+    video_player.update_policy(PlaybackPolicy::from_config(&config));
     let mut current = CurrentWallpaper {
         fill: String::from("fill"),
         ..CurrentWallpaper::default()
@@ -92,9 +98,10 @@ fn backend_loop(cmd_rx: &Receiver<RpcCommand>, wake_tx: &UnboundedSender<Wake>) 
 
     let watch_wake = wake_tx.clone();
     let watch_fs = fs_watcher.clone();
+    let watch_video = video_player.clone();
     std::thread::Builder::new()
         .name("win-config-watch".into())
-        .spawn(move || config_watcher_loop(&watch_wake, watch_fs.as_ref()))
+        .spawn(move || config_watcher_loop(&watch_wake, watch_fs.as_ref(), &watch_video))
         .expect("spawn windows config watcher");
 
     let thumb_rx = Arc::new(Mutex::new(thumb_rx));
@@ -107,7 +114,9 @@ fn backend_loop(cmd_rx: &Receiver<RpcCommand>, wake_tx: &UnboundedSender<Wake>) 
         let unsaved = Arc::clone(&unsaved_thumbs);
         std::thread::Builder::new()
             .name(format!("win-thumb-{worker_idx}"))
-            .spawn(move || thumbnail_worker(&rx, &thumb_store, &thumb_cache_dir, &thumb_wake, &unsaved))
+            .spawn(move || {
+                thumbnail_worker(&rx, &thumb_store, &thumb_cache_dir, &thumb_wake, &unsaved);
+            })
             .expect("spawn windows thumbnail worker");
     }
 
@@ -133,6 +142,7 @@ fn backend_loop(cmd_rx: &Receiver<RpcCommand>, wake_tx: &UnboundedSender<Wake>) 
             &store,
             &thumb_tx,
             fs_watcher.as_ref(),
+            &video_player,
             &mut path_to_key,
             &mut theme_preview_cache,
             &mut current,
@@ -153,6 +163,7 @@ fn dispatch_rpc(
     store: &Arc<Mutex<LibraryStore>>,
     thumb_tx: &Sender<PendingThumb>,
     fs_watcher: Option<&LibraryWatcher>,
+    video_player: &VideoPlayer,
     path_to_key: &mut HashMap<String, String>,
     theme_preview_cache: &mut HashMap<String, Value>,
     current: &mut CurrentWallpaper,
@@ -162,11 +173,29 @@ fn dispatch_rpc(
         wall_proto::rpc::WALL_LIST => {
             Ok(handle_wall_list(cache_dir, store, thumb_tx, path_to_key, fs_watcher))
         }
-        wall_proto::rpc::WALL_APPLY => {
-            handle_wall_apply(params, request_id, cache_dir, store, path_to_key, current, wake_tx)
+        wall_proto::rpc::WALL_APPLY => handle_wall_apply(
+            params,
+            request_id,
+            cache_dir,
+            store,
+            video_player,
+            path_to_key,
+            current,
+            wake_tx,
+        ),
+        wall_proto::rpc::WALL_SET_AUDIO => {
+            let mute = params.get("mute").and_then(Value::as_bool);
+            let volume = params.get("volume").and_then(Value::as_u64).map(|v| v.min(100) as u32);
+            video_player.set_audio(mute, volume);
+            Ok(json!({ "ok": true }))
+        }
+        wall_proto::rpc::WALL_SET_PAUSED => {
+            let paused = params.get("paused").and_then(Value::as_bool).unwrap_or(false);
+            video_player.set_manual_paused(paused);
+            Ok(json!({ "ok": true }))
         }
         wall_proto::rpc::WALL_REMOVE => {
-            handle_wall_remove(params, cache_dir, store, path_to_key, wake_tx)
+            handle_wall_remove(params, cache_dir, store, video_player, path_to_key, current, wake_tx)
         }
         wall_proto::rpc::WALL_SET_FAVOURITE => {
             if let Some(key) = params.get("key").and_then(Value::as_str) {
@@ -218,13 +247,14 @@ fn dispatch_rpc(
             let _ = handle_wall_list(cache_dir, store, thumb_tx, path_to_key, fs_watcher);
             Ok(json!({ "scheduled": true }))
         }
-        wall_proto::rpc::WALL_OUTPUTS => Ok(outputs_response(current)),
+        wall_proto::rpc::WALL_OUTPUTS => Ok(outputs_response(current, video_player)),
         wall_proto::rpc::WALL_MONITORS => {
             let names: Vec<String> = enumerate_monitors().into_iter().map(|m| m.name).collect();
             Ok(json!({ "monitors": names }))
         }
         wall_proto::rpc::DIAG => Ok(json!({})),
-        wall_proto::rpc::STATUS => Ok(status_response(fs_watcher.is_some())),
+        wall_proto::rpc::STATUS => Ok(status_response(fs_watcher.is_some(), video_player)),
+        wall_proto::rpc::PLAYBACK_PROCESSES => Ok(json!({ "processes": [] })),
         wall_proto::rpc::EFFECTS_LIST => Ok(json!({ "effects": [] })),
         wall_proto::rpc::WALL_ACTIVITIES => {
             Ok(json!({ "supported": false, "current": "", "activities": [] }))
@@ -277,9 +307,11 @@ fn handle_wall_list(
         }
     }
     info!(
-        "windows library scan: roots={:?} -> {} static wallpapers ({} thumbs queued)",
+        "windows library scan: roots={:?} -> {} wallpapers ({} static, {} video, {} thumbs queued)",
         scan.roots,
         scan.items.len(),
+        scan.static_count,
+        scan.video_count,
         scan.pending_thumbs.len()
     );
     for pending in scan.pending_thumbs {
@@ -292,7 +324,9 @@ fn handle_wall_remove(
     params: &Value,
     cache_dir: &Path,
     store: &Arc<Mutex<LibraryStore>>,
+    video_player: &VideoPlayer,
     path_to_key: &mut HashMap<String, String>,
+    current: &mut CurrentWallpaper,
     wake_tx: &UnboundedSender<Wake>,
 ) -> Result<Value, wall_proto::ErrorInfo> {
     let parsed: wall_proto::WallRemoveParams =
@@ -303,6 +337,14 @@ fn handle_wall_remove(
             message: String::from("wall.remove requires a local file path on Windows"),
         });
     };
+    // Release any open Media Foundation file handle before sending to the Recycle Bin.
+    if current.kind == wall_proto::kind::VIDEO && same_file_path(&current.path, &path_str) {
+        video_player.stop();
+        current.kind.clear();
+        current.path.clear();
+        current.name.clear();
+    }
+
     let path = Path::new(&path_str);
     move_to_recycle_bin(path)
         .map_err(|message| wall_proto::ErrorInfo { code: -32000, message })?;
@@ -342,12 +384,13 @@ fn handle_wall_apply(
     request_id: u64,
     cache_dir: &Path,
     store: &Arc<Mutex<LibraryStore>>,
+    video_player: &VideoPlayer,
     path_to_key: &HashMap<String, String>,
     current: &mut CurrentWallpaper,
     wake_tx: &UnboundedSender<Wake>,
 ) -> Result<Value, wall_proto::ErrorInfo> {
     let kind = params.get("type").and_then(Value::as_str).unwrap_or(wall_proto::kind::STATIC);
-    if kind != wall_proto::kind::STATIC {
+    if kind != wall_proto::kind::STATIC && kind != wall_proto::kind::VIDEO {
         return Err(wall_proto::ErrorInfo {
             code: -32000,
             message: format!("wallpaper type '{kind}' is not implemented on Windows yet"),
@@ -372,92 +415,199 @@ fn handle_wall_apply(
         );
 
     let source_path = Path::new(path_str);
-    match apply_static_wallpaper(source_path, &fill_mode, cache_dir) {
-        Ok(applied_path) => {
-            info!(
-                "windows wallpaper applied: {} (fill={fill_mode})",
-                applied_path.display()
-            );
-            let name = source_path
-                .file_name()
-                .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_default();
-            let key = params
-                .get("key")
-                .and_then(Value::as_str)
-                .map(str::to_string)
-                .or_else(|| path_to_key.get(path_str).cloned())
-                .unwrap_or_else(|| format!("static:{name}"));
-            {
-                let mut guard = store.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-                guard.record_apply(&key);
-                guard.save(cache_dir);
-            }
-            current.path = path_str.to_string();
-            current.name.clone_from(&name);
-            current.fill = fill_mode;
+    let apply_token = params
+        .get("apply_token")
+        .and_then(Value::as_str)
+        .map(str::to_string);
 
-            let applied_event = wall_proto::ev::Applied {
-                key,
-                kind: wall_proto::kind::STATIC.to_string(),
-                random: false,
-                path: Some(path_str.to_string()),
-                we_id: None,
-                name: Some(name),
-                mute: None,
-                volume: None,
-            };
-            send_event(
-                wake_tx,
-                wall_proto::ev::APPLIED,
-                serde_json::to_value(applied_event).unwrap_or(json!({})),
-            );
-            let result_event = wall_proto::ev::ApplyResult {
-                request_id,
-                ok: true,
-                output: String::from("DISPLAY1"),
-                error_kind: None,
-                detail: None,
-                activity: None,
-                apply_token: params
-                    .get("apply_token")
+    if kind == wall_proto::kind::VIDEO {
+        let fill_color =
+            skwd_config::str_at(&config, skwd_config::keys::display::FILL_COLOR, "#000000");
+        let mute = params
+            .get("mute")
+            .and_then(Value::as_bool)
+            .unwrap_or_else(|| skwd_config::wallpaper_mute(&config));
+        let volume = params
+            .get("volume")
+            .and_then(Value::as_u64)
+            .map_or_else(|| skwd_config::wallpaper_volume(&config), |v| v.min(100) as u32);
+        let policy = PlaybackPolicy::from_config(&config);
+
+        match video_player.play(
+            source_path.to_path_buf(),
+            fill_mode.clone(),
+            &fill_color,
+            mute,
+            volume,
+            policy,
+        ) {
+            Ok(()) => {
+                info!(
+                    "windows video wallpaper applied: {} (fill={fill_mode}, mute={mute}, vol={volume})",
+                    source_path.display()
+                );
+                let name = source_path
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_default();
+                let key = params
+                    .get("key")
                     .and_then(Value::as_str)
-                    .map(str::to_string),
-                visible: Some(true),
-            };
-            send_event(
-                wake_tx,
-                wall_proto::ev::APPLY_RESULT,
-                serde_json::to_value(result_event).unwrap_or(json!({})),
-            );
-            Ok(json!({ "ok": true }))
+                    .map(str::to_string)
+                    .or_else(|| path_to_key.get(path_str).cloned())
+                    .unwrap_or_else(|| format!("video:{name}"));
+                {
+                    let mut guard =
+                        store.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+                    guard.record_apply(&key);
+                    guard.save(cache_dir);
+                }
+                current.kind = wall_proto::kind::VIDEO.to_string();
+                current.path = path_str.to_string();
+                current.name.clone_from(&name);
+                current.fill = fill_mode;
+
+                emit_apply_success(
+                    wake_tx,
+                    request_id,
+                    key,
+                    wall_proto::kind::VIDEO,
+                    path_str,
+                    name,
+                    Some(mute),
+                    Some(u64::from(volume)),
+                    apply_token,
+                );
+                Ok(json!({ "ok": true }))
+            }
+            Err(err) => {
+                warn!("windows video wallpaper apply failed: {err}");
+                emit_apply_failure(wake_tx, request_id, &err, apply_token);
+                Err(wall_proto::ErrorInfo { code: -32000, message: err })
+            }
         }
-        Err(err) => {
-            warn!("windows wallpaper apply failed: {err}");
-            let result_event = wall_proto::ev::ApplyResult {
-                request_id,
-                ok: false,
-                output: String::from("DISPLAY1"),
-                error_kind: Some(String::from("apply_failed")),
-                detail: Some(err.clone()),
-                activity: None,
-                apply_token: params
-                    .get("apply_token")
+    } else {
+        // Tear down any active video wallpaper host window first so static wallpaper shows through.
+        video_player.stop();
+        match apply_static_wallpaper(source_path, &fill_mode, cache_dir) {
+            Ok(applied_path) => {
+                info!(
+                    "windows wallpaper applied: {} (fill={fill_mode})",
+                    applied_path.display()
+                );
+                let name = source_path
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_default();
+                let key = params
+                    .get("key")
                     .and_then(Value::as_str)
-                    .map(str::to_string),
-                visible: Some(false),
-            };
-            send_event(
-                wake_tx,
-                wall_proto::ev::APPLY_RESULT,
-                serde_json::to_value(result_event).unwrap_or(json!({})),
-            );
-            Err(wall_proto::ErrorInfo { code: -32000, message: err })
+                    .map(str::to_string)
+                    .or_else(|| path_to_key.get(path_str).cloned())
+                    .unwrap_or_else(|| format!("static:{name}"));
+                {
+                    let mut guard =
+                        store.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+                    guard.record_apply(&key);
+                    guard.save(cache_dir);
+                }
+                current.kind = wall_proto::kind::STATIC.to_string();
+                current.path = path_str.to_string();
+                current.name.clone_from(&name);
+                current.fill = fill_mode;
+
+                emit_apply_success(
+                    wake_tx,
+                    request_id,
+                    key,
+                    wall_proto::kind::STATIC,
+                    path_str,
+                    name,
+                    None,
+                    None,
+                    apply_token,
+                );
+                Ok(json!({ "ok": true }))
+            }
+            Err(err) => {
+                warn!("windows wallpaper apply failed: {err}");
+                emit_apply_failure(wake_tx, request_id, &err, apply_token);
+                Err(wall_proto::ErrorInfo { code: -32000, message: err })
+            }
         }
     }
 }
 
-fn outputs_response(current: &CurrentWallpaper) -> Value {
+#[allow(clippy::too_many_arguments)]
+fn emit_apply_success(
+    wake_tx: &UnboundedSender<Wake>,
+    request_id: u64,
+    key: String,
+    kind: &str,
+    path_str: &str,
+    name: String,
+    mute: Option<bool>,
+    volume: Option<u64>,
+    apply_token: Option<String>,
+) {
+    let applied_event = wall_proto::ev::Applied {
+        key,
+        kind: kind.to_string(),
+        random: false,
+        path: Some(path_str.to_string()),
+        we_id: None,
+        name: Some(name),
+        mute,
+        volume,
+    };
+    send_event(
+        wake_tx,
+        wall_proto::ev::APPLIED,
+        serde_json::to_value(applied_event).unwrap_or(json!({})),
+    );
+    let result_event = wall_proto::ev::ApplyResult {
+        request_id,
+        ok: true,
+        output: String::from("DISPLAY1"),
+        error_kind: None,
+        detail: None,
+        activity: None,
+        apply_token,
+        visible: Some(true),
+    };
+    send_event(
+        wake_tx,
+        wall_proto::ev::APPLY_RESULT,
+        serde_json::to_value(result_event).unwrap_or(json!({})),
+    );
+}
+
+fn emit_apply_failure(
+    wake_tx: &UnboundedSender<Wake>,
+    request_id: u64,
+    err: &str,
+    apply_token: Option<String>,
+) {
+    let result_event = wall_proto::ev::ApplyResult {
+        request_id,
+        ok: false,
+        output: String::from("DISPLAY1"),
+        error_kind: Some(String::from("apply_failed")),
+        detail: Some(err.to_string()),
+        activity: None,
+        apply_token,
+        visible: Some(false),
+    };
+    send_event(
+        wake_tx,
+        wall_proto::ev::APPLY_RESULT,
+        serde_json::to_value(result_event).unwrap_or(json!({})),
+    );
+}
+
+fn outputs_response(current: &CurrentWallpaper, video_player: &VideoPlayer) -> Value {
+    let snap = video_player.snapshot();
+    let is_video = snap.active && current.kind == wall_proto::kind::VIDEO;
     let outputs: Vec<wall_proto::OutputStatus> = enumerate_monitors()
         .into_iter()
         .map(|mon| wall_proto::OutputStatus {
@@ -472,23 +622,25 @@ fn outputs_response(current: &CurrentWallpaper) -> Value {
             current: current.name.clone(),
             kind: if current.path.is_empty() {
                 String::new()
+            } else if is_video {
+                wall_proto::kind::VIDEO.to_string()
             } else {
                 wall_proto::kind::STATIC.to_string()
             },
             path: current.path.clone(),
             we_id: String::new(),
-            mute: true,
-            volume: 0,
+            mute: if is_video { snap.mute } else { true },
+            volume: if is_video { snap.volume } else { 0 },
             fill: current.fill.clone(),
-            audio_shared: false,
-            paused: false,
-            manual_paused: false,
+            audio_shared: is_video,
+            paused: is_video && snap.is_paused(),
+            manual_paused: is_video && snap.manual_paused,
         })
         .collect();
     json!({ "outputs": outputs })
 }
 
-fn status_response(watching: bool) -> Value {
+fn status_response(watching: bool, video_player: &VideoPlayer) -> Value {
     let config = read_config_json();
     let roots: Vec<wall_proto::LibraryWatchRootStatus> = skwd_config::library_folders(&config)
         .into_iter()
@@ -506,6 +658,7 @@ fn status_response(watching: bool) -> Value {
         roots,
         ..wall_proto::LibraryWatchStatus::default()
     };
+    let playback = playback_status_json(&video_player.snapshot());
     json!({
         "version": env!("CARGO_PKG_VERSION"),
         "protocol": {
@@ -513,6 +666,7 @@ fn status_response(watching: bool) -> Value {
             "version": wall_proto::PROTOCOL_VERSION,
         },
         "capabilities": [],
+        "playback": playback,
         "steam_helper_available": false,
         "steam_client_available": false,
         "library_watch": library_watch,
@@ -545,8 +699,17 @@ fn thumbnail_worker(
         let Ok(job) = next else {
             break;
         };
-        match generate_thumbnail_and_analysis(&job.source, &job.dest) {
-            Ok(analysis) => {
+
+        let result = if job.is_video {
+            generate_video_thumbnail_and_analysis(&job.source, &job.dest)
+                .map(|res| (res.analysis, res.duration_ms))
+        } else {
+            generate_thumbnail_and_analysis(&job.source, &job.dest)
+                .map(|analysis| (analysis, 0))
+        };
+
+        match result {
+            Ok((analysis, duration_ms)) => {
                 let thumb_str = job.dest.to_string_lossy().into_owned();
                 {
                     let mut guard =
@@ -558,6 +721,7 @@ fn thumbnail_worker(
                             filesize: job.filesize,
                             width: analysis.width,
                             height: analysis.height,
+                            duration_ms,
                             hue: analysis.hue,
                             sat: analysis.sat,
                             richness: analysis.richness,
@@ -655,7 +819,11 @@ fn compute_theme_preview(path: &Path, dark: bool) -> Option<Value> {
     }))
 }
 
-fn config_watcher_loop(wake_tx: &UnboundedSender<Wake>, fs_watcher: Option<&LibraryWatcher>) {
+fn config_watcher_loop(
+    wake_tx: &UnboundedSender<Wake>,
+    fs_watcher: Option<&LibraryWatcher>,
+    video_player: &VideoPlayer,
+) {
     let path = skwd_config::config_path();
     let mut last_stamp = file_stamp(&path);
     let initial = read_config_json();
@@ -673,6 +841,7 @@ fn config_watcher_loop(wake_tx: &UnboundedSender<Wake>, fs_watcher: Option<&Libr
         }
         last_stamp = stamp;
         let current = read_config_json();
+        video_player.update_policy(PlaybackPolicy::from_config(&current));
         let folders = skwd_config::library_folders(&current);
         let excluded = skwd_config::excluded_folders(&current);
         let library_changed = folders != last_folders || excluded != last_excluded;
@@ -688,6 +857,16 @@ fn config_watcher_loop(wake_tx: &UnboundedSender<Wake>, fs_watcher: Option<&Libr
             wall_proto::ev::CONFIG_CHANGED,
             serde_json::to_value(event).unwrap_or(json!({})),
         );
+    }
+}
+
+fn same_file_path(a: &str, b: &str) -> bool {
+    if a.eq_ignore_ascii_case(b) {
+        return true;
+    }
+    match (std::fs::canonicalize(a), std::fs::canonicalize(b)) {
+        (Ok(ca), Ok(cb)) => ca == cb,
+        _ => false,
     }
 }
 

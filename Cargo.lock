@@ -3334,6 +3334,7 @@ dependencies = [
  "wayland-client",
  "wgpu",
  "windows",
+ "windows-core",
  "wl-clipboard-rs",
  "yeslogic-fontconfig-sys",
 ]
