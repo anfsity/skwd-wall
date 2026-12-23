@@ -7,11 +7,16 @@ use crate::infrastructure::runtime::Wake;
 
 #[cfg(unix)]
 use super::client::IpcHandle;
+#[cfg(windows)]
+use crate::infrastructure::windows::WindowsBackend;
 
 enum Transport {
     #[cfg(unix)]
     Socket(IpcHandle),
+    #[cfg(windows)]
+    Windows(WindowsBackend),
     #[cfg(not(unix))]
+    #[allow(dead_code)]
     Disconnected,
     #[cfg(test)]
     Recording {
@@ -32,7 +37,11 @@ impl DaemonClient {
         {
             Self { transport: Arc::new(Transport::Socket(IpcHandle::start(tx))) }
         }
-        #[cfg(not(unix))]
+        #[cfg(windows)]
+        {
+            Self { transport: Arc::new(Transport::Windows(WindowsBackend::start(tx))) }
+        }
+        #[cfg(not(any(unix, windows)))]
         {
             let _ = tx;
             Self { transport: Arc::new(Transport::Disconnected) }
@@ -78,6 +87,8 @@ impl DaemonClient {
         match self.transport.as_ref() {
             #[cfg(unix)]
             Transport::Socket(handle) => handle.call(method, params),
+            #[cfg(windows)]
+            Transport::Windows(backend) => backend.call(method, params),
             #[cfg(not(unix))]
             Transport::Disconnected => {
                 let _ = (method, params);
@@ -102,6 +113,8 @@ impl DaemonClient {
         match self.transport.as_ref() {
             #[cfg(unix)]
             Transport::Socket(_) => Vec::new(),
+            #[cfg(windows)]
+            Transport::Windows(_) => Vec::new(),
             #[cfg(not(unix))]
             Transport::Disconnected => Vec::new(),
             Transport::Recording { calls, .. } => std::mem::take(
