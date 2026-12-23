@@ -156,6 +156,7 @@ impl App {
                 }
             }
             ev::CONFIG_CHANGED => {
+                crate::shell::reload_windows_hotkey();
                 let outdoor_mode = self.outdoor_mode();
                 let location_key = self.outdoor_location_key();
                 if self.adopt_external_config() {

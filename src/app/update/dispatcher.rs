@@ -124,7 +124,12 @@ pub(crate) fn update_inner(app: &mut App, message: Message) -> Task<Message> {
         Message::Daemon(crate::infrastructure::runtime::Wake::Toggle) => super::warm::toggle(app),
         Message::Stash => super::warm::stash(app),
         Message::Daemon(crate::infrastructure::runtime::Wake::Hide) => {
-            super::warm::exit_picker(app)
+            if crate::shell::tray_resident() {
+                app.save_browse_position();
+                super::warm::stash(app)
+            } else {
+                super::warm::exit_picker(app)
+            }
         }
         Message::Daemon(crate::infrastructure::runtime::Wake::Command(command)) => {
             run_ui_command(app, &command)

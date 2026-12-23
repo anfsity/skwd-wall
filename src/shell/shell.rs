@@ -366,10 +366,46 @@ pub(super) fn attach_reply(
     }
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(target_os = "windows")]
+pub fn acquire_single_instance() -> Option<super::windows_tray::SingleInstanceGuard> {
+    super::windows_tray::acquire_single_instance()
+}
+
+#[cfg(target_os = "windows")]
+pub fn activate_single_instance(guard: Option<super::windows_tray::SingleInstanceGuard>) {
+    super::windows_tray::activate_single_instance(guard);
+}
+
+#[cfg(target_os = "windows")]
+pub fn tray_resident() -> bool {
+    super::windows_tray::tray_resident()
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn tray_resident() -> bool {
+    false
+}
+
+#[cfg(target_os = "windows")]
+pub fn reload_windows_hotkey() {
+    super::windows_tray::reload_hotkey();
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn reload_windows_hotkey() {}
+
+#[cfg(target_os = "windows")]
+pub fn cleanup_on_exit() {
+    super::windows_tray::cleanup_tray();
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn cleanup_on_exit() {}
+
+#[cfg(not(any(target_os = "linux", target_os = "windows")))]
 pub fn acquire_single_instance() {}
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", target_os = "windows")))]
 pub fn activate_single_instance((): ()) {}
 
 #[cfg(target_os = "linux")]
@@ -600,23 +636,11 @@ pub(super) fn startup_fonts() -> Vec<std::borrow::Cow<'static, [u8]>> {
 
 #[cfg(target_os = "windows")]
 fn windows_overlay_window_settings() -> iced::window::Settings {
-    use windows::Win32::UI::HiDpi::{
-        DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForSystem, SetProcessDpiAwarenessContext,
-    };
-    use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_CXSCREEN, SM_CYSCREEN};
-
-    let (width, height) = unsafe {
-        let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-        let dpi = GetDpiForSystem().max(96);
-        let scale = dpi as f32 / 96.0;
-        let phys_w = GetSystemMetrics(SM_CXSCREEN).max(1280) as f32;
-        let phys_h = GetSystemMetrics(SM_CYSCREEN).max(720) as f32;
-        ((phys_w / scale).round(), (phys_h / scale).round())
-    };
-    log::info!("windows overlay logical size: {width}x{height}");
+    let (x, y, width, height) = super::windows_tray::initial_overlay_logical_rect();
+    log::info!("windows initial overlay rect (primary-scaled): ({x:.1}, {y:.1}) {width:.1}x{height:.1}");
     iced::window::Settings {
         size: iced::Size::new(width, height),
-        position: iced::window::Position::Specific(iced::Point::ORIGIN),
+        position: iced::window::Position::Specific(iced::Point::new(x, y)),
         fullscreen: false,
         decorations: false,
         transparent: true,
@@ -624,6 +648,25 @@ fn windows_overlay_window_settings() -> iced::window::Settings {
         level: iced::window::Level::AlwaysOnTop,
         ..iced::window::Settings::default()
     }
+}
+
+#[cfg(target_os = "windows")]
+pub fn place_on_cursor_monitor(id: iced::window::Id) -> iced::Task<app::Message> {
+    iced_runtime::window::run(id, |window| {
+        use iced_runtime::window::raw_window_handle::RawWindowHandle;
+        if let Ok(handle) = window.window_handle()
+            && let RawWindowHandle::Win32(win32) = handle.as_raw()
+        {
+            let (w, h) = super::windows_tray::apply_cursor_monitor_to_hwnd(win32.hwnd.get());
+            return app::Message::Viewport(w, h);
+        }
+        app::Message::Noop
+    })
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn place_on_cursor_monitor(_id: iced::window::Id) -> iced::Task<app::Message> {
+    iced::Task::none()
 }
 
 fn run_winit() -> Result<(), String> {
@@ -669,6 +712,19 @@ pub fn stash_surface(id: iced::window::Id, stashed: bool) -> iced::Task<app::Mes
             iced::Task::done(app::Message::SetInputRegion { id, callback }),
         ]);
     }
+    #[cfg(target_os = "windows")]
+    {
+        if stashed {
+            iced::window::set_mode(id, iced::window::Mode::Hidden)
+        } else {
+            iced::Task::batch([
+                place_on_cursor_monitor(id),
+                iced::window::set_mode(id, iced::window::Mode::Windowed),
+                iced::window::gain_focus(id),
+            ])
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
     if stashed {
         iced::window::minimize(id, true)
     } else {
@@ -681,7 +737,12 @@ pub fn picker_output(id: iced::window::Id) -> Option<String> {
     {
         iced_layershell::output_name(id)
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(all(target_os = "windows", not(test)))]
+    {
+        let _ = id;
+        super::windows_tray::active_monitor_name()
+    }
+    #[cfg(not(any(target_os = "linux", all(target_os = "windows", not(test)))))]
     {
         let _ = id;
         None

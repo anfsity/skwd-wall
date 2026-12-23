@@ -141,13 +141,16 @@ fn main() {
     }
 
     log_startup_checkpoint("exec");
-    if let Err(err) = shell::run() {
+    let run_result = shell::run();
+    shell::cleanup_on_exit();
+    if let Err(err) = run_result {
         log::error!("{err}");
         std::process::exit(1);
     }
 }
 
 pub fn hard_exit(code: i32) -> ! {
+    shell::cleanup_on_exit();
     flush_obs_guards();
     #[cfg(unix)]
     unsafe {

@@ -104,5 +104,9 @@ pub(super) fn exit(app: &mut App) -> Task<Message> {
     }
     app.runtime_state.metrics.exit_summary();
     info!("close requested, rss = {}", crate::infrastructure::observability::rss_label());
+    if crate::shell::tray_resident() {
+        app.save_browse_position();
+        return super::warm::stash(app);
+    }
     super::warm::exit_picker(app)
 }

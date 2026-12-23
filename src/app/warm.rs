@@ -43,7 +43,10 @@ pub(crate) fn adopt_first_window(
     log::info!("adopted initial surface {id:?} as the overlay");
     #[cfg(target_os = "windows")]
     {
-        iced::window::gain_focus(id)
+        iced::Task::batch([
+            crate::shell::place_on_cursor_monitor(id),
+            iced::window::gain_focus(id),
+        ])
     }
     #[cfg(not(target_os = "windows"))]
     {
@@ -83,6 +86,10 @@ pub(crate) fn toggle(app: &mut App) -> iced::Task<Message> {
         return reappear(app);
     }
     if app.runtime_state.overlay.is_some() {
+        if crate::shell::tray_resident() {
+            app.save_browse_position();
+            return stash(app);
+        }
         exit_picker(app);
     }
     iced::Task::none()
@@ -113,6 +120,7 @@ pub(crate) fn reappear(app: &mut App) -> iced::Task<Message> {
         app.apply_bar_default();
         app.chrome.snap_filter_bar();
         app.apply_search_default();
+        app.scene.begin_open_fade();
     }
     shown
 }
