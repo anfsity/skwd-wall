@@ -93,6 +93,7 @@ pub enum Message {
     ResetThumbnail(u32),
     RevealInFiles(u32),
     Revealed(Result<(), String>),
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     CopyWallpaper {
         index: u32,
         kind: CopyKind,
@@ -101,6 +102,7 @@ pub enum Message {
         kind: CopyKind,
         result: Result<(), String>,
     },
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     SetViewMode(String),
     Settings(crate::frontend::settings::SettingsMsg),
     SddmChoices(Result<crate::infrastructure::lockscreen::SddmChoices, String>),
@@ -143,6 +145,7 @@ pub enum Message {
     ToggleRandomRotate,
     ApplyRandom,
     OpenTagCloud,
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     CloseTagCloud,
     PaneWheel(&'static str, f32),
     PaneScrolled(&'static str, f32, f32),
@@ -150,6 +153,7 @@ pub enum Message {
     ClearTags,
     OpenSourceBrowser,
     ToggleDownloads,
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     OpenBrowser(String),
     CloseBrowser,
     OpenPlaylists,

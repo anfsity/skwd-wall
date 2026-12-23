@@ -22,6 +22,7 @@ pub(crate) fn view_count() -> u64 {
     VIEWS.load(std::sync::atomic::Ordering::Relaxed)
 }
 
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub fn view(app: &App, window: iced::window::Id) -> Element<'_, Message> {
     if app.runtime_state.overlay != Some(window) || app.runtime_state.stashed {
         return iced::widget::Space::new().into();

@@ -18,7 +18,9 @@ pub enum Wake {
     HudTick,
     Toggle,
     Hide,
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     Command(String),
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     Query(#[allow(dead_code)] String, Reply),
     EffectSrc {
         card: usize,
@@ -37,6 +39,7 @@ type ReplyFn = Box<dyn FnOnce(&str) + Send>;
 pub struct Reply(Arc<Mutex<Option<ReplyFn>>>);
 
 impl Reply {
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     pub fn new(func: ReplyFn) -> Self {
         Self(Arc::new(Mutex::new(Some(func))))
     }

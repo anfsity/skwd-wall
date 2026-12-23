@@ -317,6 +317,7 @@ pub(super) fn apply_cursor_monitor_to_hwnd(raw_hwnd: isize) -> (f32, f32) {
     (logical_w, logical_h)
 }
 
+#[cfg_attr(test, allow(dead_code))]
 pub(super) fn active_monitor_name() -> Option<String> {
     let existing = ACTIVE_MONITOR_NAME
         .lock()

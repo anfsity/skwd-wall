@@ -15,7 +15,9 @@ pub(super) static BENGALI_UI_FONT_BYTES: &[u8] =
     include_bytes!("../../assets/RobotoCondensed-Bold-BN.ttf");
 pub(super) static DEVANAGARI_UI_FONT_BYTES: &[u8] =
     include_bytes!("../../assets/RobotoCondensed-Bold-HI.ttf");
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 const CTRL_IO_TIMEOUT: Duration = Duration::from_secs(2);
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 const CTRL_READ_TIMEOUT: Duration = Duration::from_millis(300);
 #[cfg(target_os = "linux")]
 const FONT_LOCALE_FALLBACK: &str = "en-US";
@@ -320,6 +322,7 @@ pub(super) fn read_control_command(
     attach_reply(wake, conn)
 }
 
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub(super) fn parse_control_command(raw: &str) -> crate::infrastructure::runtime::Wake {
     let line = raw.lines().next().unwrap_or("").trim();
     if line.is_empty() {
@@ -329,6 +332,7 @@ pub(super) fn parse_control_command(raw: &str) -> crate::infrastructure::runtime
     }
 }
 
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub(super) fn startup_control_command(
     start: Option<&str>,
     profile: Option<&str>,

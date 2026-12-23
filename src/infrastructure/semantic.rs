@@ -140,6 +140,7 @@ impl ProcessSlot {
         ActiveProcess { pid, slot: self.clone() }
     }
 
+    #[cfg_attr(not(unix), allow(clippy::needless_return))]
     fn terminate(&self) {
         let pid = self.0.swap(0, Ordering::AcqRel);
         if pid == 0 {

@@ -8,6 +8,7 @@ fn note_show_requested() {
         Some(std::time::Instant::now());
 }
 
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub(crate) fn note_overlay_drawn() {
     let taken = SHOWN_AT.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take();
     if let Some(shown) = taken {

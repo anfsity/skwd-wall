@@ -1,6 +1,7 @@
 use super::App;
 
 impl App {
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     pub(in crate::app) fn on_hidden(&mut self) {
         crate::app::update::strand::dismiss(self);
         self.save_browse_position();

@@ -39,6 +39,7 @@ const SPAWN_COOLDOWN: Duration = Duration::from_secs(30);
 #[derive(Debug, Clone)]
 pub enum IpcMsg {
     Connected { list_id: u64 },
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     Disconnected,
     Response { id: u64, result: Option<Value>, error: Option<wall_proto::ErrorInfo> },
     Event { name: String, data: Value },

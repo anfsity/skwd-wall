@@ -25,6 +25,7 @@ pub use message::Message;
 pub use model::App;
 pub(crate) use state::SearchMode;
 pub use update::update;
+#[cfg_attr(not(target_os = "linux"), allow(unused_imports))]
 pub use view::{view, view_single};
 
 pub(crate) use constants::PALETTE_CACHE_CAP;
