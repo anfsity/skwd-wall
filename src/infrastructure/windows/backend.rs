@@ -16,7 +16,7 @@ use super::apply::{
     StaticFillSpec, apply_static_wallpaper, current_desktop_wallpaper, enumerate_monitors,
     move_to_recycle_bin,
 };
-use super::metadata::{CachedAnalysis, LibraryStore};
+use super::metadata::{CachedAnalysis, LastActiveWallpaper, LibraryStore};
 use super::scanner::{PendingThumb, read_config_json, scan_library};
 use super::thumbnails::generate_thumbnail_and_analysis;
 use super::video::{
@@ -145,6 +145,15 @@ fn backend_loop(
                 fs_watcher.as_ref(),
             );
             send_ok(wake_tx, cmd.id, list_result);
+            restore_wallpaper_on_startup(
+                &cache_dir,
+                &store,
+                &video_player,
+                &mut we_controller,
+                &we_id_to_dir,
+                &mut current,
+                wake_tx,
+            );
             continue;
         }
         if cmd.method == "__refresh_static_fill__" {
@@ -535,6 +544,7 @@ fn remove_store_metadata(store: &Arc<Mutex<LibraryStore>>, cache_dir: &Path, key
     if let Some(we_id) = key.strip_prefix("we:") {
         guard.reset_we_properties(we_id);
     }
+    guard.clear_last_active_if_key(key);
     if let Some(entry) = guard.analysis.remove(key)
         && !entry.thumb.is_empty()
     {
@@ -643,6 +653,13 @@ fn handle_wall_apply(
                     let mut guard =
                         store.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
                     guard.record_apply(&key);
+                    guard.set_last_active(LastActiveWallpaper {
+                        kind: wall_proto::kind::VIDEO.to_string(),
+                        key: key.clone(),
+                        path: path_str.to_string(),
+                        we_id: String::new(),
+                        name: name.clone(),
+                    });
                     guard.save(cache_dir);
                 }
                 current.kind = wall_proto::kind::VIDEO.to_string();
@@ -719,6 +736,13 @@ fn handle_wall_apply(
                     let mut guard =
                         store.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
                     guard.record_apply(&key);
+                    guard.set_last_active(LastActiveWallpaper {
+                        kind: wall_proto::kind::STATIC.to_string(),
+                        key: key.clone(),
+                        path: path_str.to_string(),
+                        we_id: String::new(),
+                        name: name.clone(),
+                    });
                     guard.save(cache_dir);
                 }
                 current.kind = wall_proto::kind::STATIC.to_string();
@@ -824,12 +848,19 @@ fn apply_we_wallpaper(
                 })
                 .unwrap_or_else(|| we_id.to_string());
             let key = format!("we:{we_id}");
+            let path_str = project_json.to_string_lossy().into_owned();
             {
                 let mut guard = store.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
                 guard.record_apply(&key);
+                guard.set_last_active(LastActiveWallpaper {
+                    kind: wall_proto::kind::WE.to_string(),
+                    key: key.clone(),
+                    path: path_str.clone(),
+                    we_id: we_id.to_string(),
+                    name: title.clone(),
+                });
                 guard.save(cache_dir);
             }
-            let path_str = project_json.to_string_lossy().into_owned();
             current.kind = wall_proto::kind::WE.to_string();
             current.path.clone_from(&path_str);
             current.name.clone_from(&title);
@@ -1419,6 +1450,161 @@ fn watched_roots(config: &Value, workshop_dirs: &[PathBuf]) -> Vec<PathBuf> {
         }
     }
     roots
+}
+
+fn restore_wallpaper_on_startup(
+    cache_dir: &Path,
+    store: &Arc<Mutex<LibraryStore>>,
+    video_player: &VideoPlayer,
+    we_controller: &mut WeController,
+    we_id_to_dir: &HashMap<String, PathBuf>,
+    current: &mut CurrentWallpaper,
+    wake_tx: &UnboundedSender<Wake>,
+) {
+    if std::env::var_os("SKWD_WALL_AUTO_EXIT_MS").is_some() {
+        return;
+    }
+    let config = read_config_json();
+    if !skwd_config::bool_true_unless_false(&config, skwd_config::keys::system::RESTORE_ON_STARTUP)
+    {
+        return;
+    }
+    let last = {
+        let guard = store.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        guard.last_active.clone()
+    };
+    let Some(last) = last else {
+        return;
+    };
+    let fill_spec = read_static_fill_spec(&config, &Value::Null);
+
+    match last.kind.as_str() {
+        wall_proto::kind::VIDEO => {
+            let source = Path::new(&last.path);
+            if !source.is_file() {
+                return;
+            }
+            let mute = skwd_config::wallpaper_mute(&config);
+            let volume = skwd_config::wallpaper_volume(&config);
+            let policy = PlaybackPolicy::from_config(&config);
+            we_controller.close_wallpaper();
+            match video_player.play(
+                source.to_path_buf(),
+                fill_spec.global_mode.clone(),
+                fill_spec.fill_modes,
+                &fill_spec.global_color,
+                mute,
+                volume,
+                policy,
+            ) {
+                Ok(()) => {
+                    info!("restored windows video wallpaper on startup: {}", source.display());
+                    current.kind = wall_proto::kind::VIDEO.to_string();
+                    current.path.clone_from(&last.path);
+                    current.name.clone_from(&last.name);
+                    current.we_id.clear();
+                    current.fill = fill_spec.global_mode;
+                    current.applied_static_spec = None;
+                    let key = if last.key.is_empty() {
+                        format!("video:{}", last.name)
+                    } else {
+                        last.key
+                    };
+                    send_event(
+                        wake_tx,
+                        wall_proto::ev::APPLIED,
+                        serde_json::to_value(wall_proto::ev::Applied {
+                            key,
+                            kind: wall_proto::kind::VIDEO.to_string(),
+                            random: false,
+                            path: Some(last.path),
+                            we_id: None,
+                            name: Some(last.name),
+                            mute: Some(mute),
+                            volume: Some(u64::from(volume)),
+                        })
+                        .unwrap_or(json!({})),
+                    );
+                }
+                Err(err) => warn!("restore video wallpaper on startup failed: {err}"),
+            }
+        }
+        wall_proto::kind::WE => {
+            if last.we_id.is_empty() || !we_controller.is_available() {
+                return;
+            }
+            let Some(project_dir) = we_id_to_dir.get(&last.we_id) else {
+                return;
+            };
+            let project_json = project_dir.join("project.json");
+            let monitors = enumerate_monitors();
+            video_player.stop();
+            match we_controller.open_wallpaper(&project_json, monitors.len(), None) {
+                Ok(()) => {
+                    let mute = skwd_config::wallpaper_mute(&config);
+                    let volume = skwd_config::wallpaper_volume(&config);
+                    we_controller.set_muted(mute || volume == 0);
+                    restore_saved_we_properties(&last.we_id, project_dir, store, we_controller);
+                    info!("restored Wallpaper Engine wallpaper on startup: {}", last.we_id);
+                    let path_str = project_json.to_string_lossy().into_owned();
+                    current.kind = wall_proto::kind::WE.to_string();
+                    current.path.clone_from(&path_str);
+                    current.name.clone_from(&last.name);
+                    current.we_id.clone_from(&last.we_id);
+                    current.fill = fill_spec.global_mode;
+                    current.applied_static_spec = None;
+                    let key = if last.key.is_empty() {
+                        format!("we:{}", last.we_id)
+                    } else {
+                        last.key
+                    };
+                    send_event(
+                        wake_tx,
+                        wall_proto::ev::APPLIED,
+                        serde_json::to_value(wall_proto::ev::Applied {
+                            key,
+                            kind: wall_proto::kind::WE.to_string(),
+                            random: false,
+                            path: Some(path_str),
+                            we_id: Some(last.we_id),
+                            name: Some(last.name),
+                            mute: Some(mute),
+                            volume: Some(u64::from(volume)),
+                        })
+                        .unwrap_or(json!({})),
+                    );
+                }
+                Err(err) => warn!("restore Wallpaper Engine wallpaper on startup failed: {err}"),
+            }
+        }
+        wall_proto::kind::STATIC => {
+            let source = Path::new(&last.path);
+            if !source.is_file() {
+                return;
+            }
+            let already_matches = !current.path.is_empty()
+                && same_file_path(&current.path, &last.path)
+                && !fill_spec.needs_per_monitor_compositing(&enumerate_monitors());
+            if already_matches {
+                current.fill.clone_from(&fill_spec.global_mode);
+                current.applied_static_spec = Some(fill_spec);
+                return;
+            }
+            match apply_static_wallpaper(source, &fill_spec, cache_dir) {
+                Ok(_) => {
+                    info!("restored windows static wallpaper on startup: {}", source.display());
+                    current.kind = wall_proto::kind::STATIC.to_string();
+                    current.path = last.path;
+                    current.name = last.name;
+                    current.we_id.clear();
+                    current.fill.clone_from(&fill_spec.global_mode);
+                    current.applied_static_spec = Some(fill_spec);
+                }
+                Err(err) => warn!("restore static wallpaper on startup failed: {err}"),
+            }
+        }
+        _ => {}
+    }
 }
 
 fn detect_initial_wallpaper(config: &Value) -> CurrentWallpaper {

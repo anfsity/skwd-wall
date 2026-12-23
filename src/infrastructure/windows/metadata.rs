@@ -19,6 +19,19 @@ pub(super) struct CachedAnalysis {
     pub thumb: String,
 }
 
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub(super) struct LastActiveWallpaper {
+    pub kind: String,
+    #[serde(default)]
+    pub key: String,
+    #[serde(default)]
+    pub path: String,
+    #[serde(default)]
+    pub we_id: String,
+    #[serde(default)]
+    pub name: String,
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub(super) struct LibraryStore {
     #[serde(default)]
@@ -35,6 +48,8 @@ pub(super) struct LibraryStore {
     pub analysis: HashMap<String, CachedAnalysis>,
     #[serde(default)]
     pub we_properties: HashMap<String, HashMap<String, serde_json::Value>>,
+    #[serde(default)]
+    pub last_active: Option<LastActiveWallpaper>,
 }
 
 impl LibraryStore {
@@ -123,4 +138,18 @@ impl LibraryStore {
     pub(super) fn reset_we_properties(&mut self, we_id: &str) {
         self.we_properties.remove(we_id);
     }
+
+    pub(super) fn set_last_active(&mut self, active: LastActiveWallpaper) {
+        self.last_active = Some(active);
+    }
+
+    pub(super) fn clear_last_active_if_key(&mut self, key: &str) {
+        if self.last_active.as_ref().is_some_and(|active| active.key == key) {
+            self.last_active = None;
+        }
+    }
 }
+
+#[cfg(test)]
+#[path = "metadata_tests.rs"]
+mod tests;
