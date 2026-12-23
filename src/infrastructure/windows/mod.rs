@@ -2,6 +2,7 @@ mod apply;
 mod backend;
 mod metadata;
 mod scanner;
+mod sources;
 mod thumbnails;
 mod video;
 mod watcher;
