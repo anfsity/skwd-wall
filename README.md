@@ -50,7 +50,7 @@ git clone https://github.com/anfsity/skwd-iced-wgpu.git
 git clone https://github.com/liixini/skwd-lens.git
 
 # Optional: also build the Steam Workshop helper (installed automatically by install-windows.ps1)
-cd ..\skwd-deck
+cd skwd-deck
 cargo build --release -p skwd-steam
 
 cd ..\skwd-wall
