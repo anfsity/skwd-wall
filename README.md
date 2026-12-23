@@ -20,7 +20,7 @@ A lightweight, GPU-rendered wallpaper picker and manager for Windows, ported fro
 - **Static wallpapers** — Native Windows wallpaper support with independent per-monitor placement (`fill`, `fit`, `center`, `stretch`, `tile`, `span`), custom background colours, and automatic conversion for formats like `.webp` and `.gif`.
 - **Built-in video wallpapers** — Hardware-accelerated desktop video playback via Windows Media Foundation without requiring Wallpaper Engine, supporting live per-monitor placement updates, audio mute/volume controls, manual pause, and auto-pause when fullscreen or maximized apps are in focus. Plays formats supported by your system codecs (H.264 `.mp4` / `.mkv` / `.mov` out of the box; HEVC / VP9 / AV1 when the corresponding Microsoft Store video extensions are installed).
 - **Optional Wallpaper Engine integration** — Automatically detects installed Wallpaper Engine and Steam Workshop libraries, lets you browse and apply Workshop items alongside local wallpapers, switch seamlessly between static, native video, and Wallpaper Engine wallpapers, and edit live **Scene Properties** inside the picker.
-- **Desktop integration** — System tray menu, single-instance wake, customizable global hotkey (`Ctrl+Win+T` by default), automatic folder watching, copy image/path to clipboard, and Recycle Bin deletion.
+- **Desktop integration** — System tray menu (including **Start with Windows** toggle and log/config shortcuts), silent tray launch (`--minimized`), automatic wallpaper restore on startup, single-instance wake, customizable global hotkey (`Ctrl+Win+T` by default), automatic folder watching, copy image/path to clipboard, and Recycle Bin deletion.
 
 ## Platform Support & Limitations
 
@@ -52,7 +52,17 @@ cd skwd-wall
 cargo build --release --bin skwd-wall
 ```
 
-Run `.\target\release\skwd-wall.exe` to start in the system tray and press `Ctrl+Win+T` to toggle the picker.
+Run `.\target\release\skwd-wall.exe` directly, or install it to `%LOCALAPPDATA%\Programs\skwd-wall\` with a Start Menu shortcut and login autostart:
+
+```powershell
+# Install release binary, create Start Menu shortcut, and enable autostart (--minimized)
+.\scripts\install-windows.ps1 -Launch
+
+# Uninstall (preserves config and cache unless -PurgeData is passed)
+.\scripts\uninstall-windows.ps1
+```
+
+Press `Ctrl+Win+T` (or click the system tray icon) to toggle the picker. You can also toggle **Start with Windows** anytime from the tray menu, or run `skwd-wall.exe --minimized` / `--enable-autostart` / `--disable-autostart`.
 
 ## Configuration
 
