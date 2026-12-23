@@ -31,7 +31,7 @@ description = "GPU-rendered graphical client for the Skwd wallpaper suite"
 workspace = true
 
 [dependencies]
-iced = { version = "0.14", default-features = false, features = ["wgpu-bare", "advanced", "canvas", "image-without-codecs", "thread-pool", "wayland", "x11"] }
+iced = { version = "0.14", default-features = false, features = ["wgpu-bare", "advanced", "canvas", "image-without-codecs", "thread-pool"] }
 iced_runtime = "0.14"
 iced_wgpu = { version = "0.14", default-features = false, features = ["texture-compression-bc"] }
 ash = { version = "0.38", default-features = false }
@@ -79,6 +79,7 @@ obs-chrome = ["obs-trace", "dep:tracing-chrome"]
 obs-dhat = ["dep:dhat"]
 
 [target.'cfg(target_os = "linux")'.dependencies]
+iced = { version = "0.14", default-features = false, features = ["wayland", "x11"] }
 fontconfig = { version = "0.11", features = ["dlopen"] }
 fontconfig-sys = { package = "yeslogic-fontconfig-sys", version = "6", features = ["dlopen"] }
 sys-locale = "0.3"
@@ -86,9 +87,28 @@ iced_layershell = { version = "0.19.1", default-features = false }
 wayland-client = "0.31"
 wl-clipboard-rs = "=0.9.4"
 
+[target.'cfg(target_os = "windows")'.dependencies]
+wgpu = { version = "27", default-features = false, features = ["dx12"] }
+windows = { version = "0.58", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Com",
+    "Win32_System_DataExchange",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Memory",
+    "Win32_System_Ole",
+    "Win32_System_Threading",
+    "Win32_UI_HiDpi",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Shell",
+    "Win32_UI_Shell_Common",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
 [patch.crates-io]
 iced_layershell = { git = "https://github.com/liixini/skwd-iced-layershell.git", rev = "229fcc7c928e3e0a37b99d1822cfdad84fed450f" }
-iced_wgpu = { git = "https://github.com/liixini/skwd-iced-wgpu.git", rev = "2ab8bbebec0e31ee24fb919b97cfcbab94ab9ad8" }
+iced_wgpu = { path = "../skwd-iced-wgpu" }
 
 [profile.release]
 opt-level = 3

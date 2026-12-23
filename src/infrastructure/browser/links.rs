@@ -1,5 +1,6 @@
 use crate::contracts::browser::WorkshopLink;
 
+#[cfg(not(windows))]
 const OPEN_COMMAND: &str = "xdg-open";
 const ITEM_URL: &str = "https://steamcommunity.com/sharedfiles/filedetails/?id=";
 const CREATOR_URL: &str = "https://steamcommunity.com/profiles/";
@@ -9,6 +10,36 @@ const INVALID_LINK: &str = "invalid Workshop link";
 
 pub fn open_workshop_link(link: &WorkshopLink) -> Result<(), String> {
     let url = workshop_url(link).ok_or_else(|| INVALID_LINK.to_owned())?;
+    open_url(&url)
+}
+
+#[cfg(windows)]
+fn open_url(url: &str) -> Result<(), String> {
+    use windows::Win32::UI::Shell::ShellExecuteW;
+    use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+    use windows::core::{HSTRING, PCWSTR};
+
+    let verb = HSTRING::from("open");
+    let target = HSTRING::from(url);
+    let result = unsafe {
+        ShellExecuteW(
+            None,
+            PCWSTR(verb.as_ptr()),
+            PCWSTR(target.as_ptr()),
+            PCWSTR::null(),
+            PCWSTR::null(),
+            SW_SHOWNORMAL,
+        )
+    };
+    if (result.0 as isize) > 32 {
+        Ok(())
+    } else {
+        Err(format!("ShellExecuteW failed with code {}", result.0 as isize))
+    }
+}
+
+#[cfg(not(windows))]
+fn open_url(url: &str) -> Result<(), String> {
     let status = std::process::Command::new(OPEN_COMMAND)
         .arg(url)
         .stdin(std::process::Stdio::null())

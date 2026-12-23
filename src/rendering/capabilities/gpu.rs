@@ -4,14 +4,26 @@ use std::fmt::Write;
 #[derive(Clone, Copy, Debug, Default)]
 pub struct WgpuGraphicsProbe;
 
+fn probe_backends() -> wgpu::Backends {
+    #[cfg(target_os = "windows")]
+    {
+        wgpu::Backends::VULKAN | wgpu::Backends::DX12
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        wgpu::Backends::VULKAN
+    }
+}
+
 impl GraphicsProbe for WgpuGraphicsProbe {
     fn devices(&self) -> Vec<crate::contracts::capabilities::GraphicsDevice> {
+        let backends = probe_backends();
         let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor {
-            backends: wgpu::Backends::VULKAN,
+            backends,
             ..Default::default()
         });
         let mut devices = instance
-            .enumerate_adapters(wgpu::Backends::VULKAN)
+            .enumerate_adapters(backends)
             .into_iter()
             .filter_map(|adapter| {
                 if adapter.get_info().device_type == wgpu::DeviceType::Cpu {
@@ -30,7 +42,7 @@ impl GraphicsProbe for WgpuGraphicsProbe {
 
     fn probe(&self) -> GraphicsCard {
         let started = std::time::Instant::now();
-        let backends = wgpu::Backends::VULKAN;
+        let backends = probe_backends();
         let instance =
             wgpu::Instance::new(&wgpu::InstanceDescriptor { backends, ..Default::default() });
         let preference = wgpu::PowerPreference::from_env().unwrap_or(wgpu::PowerPreference::None);
@@ -57,22 +69,32 @@ impl GraphicsProbe for WgpuGraphicsProbe {
 }
 
 fn device_id(adapter: &wgpu::Adapter) -> Option<String> {
-    let hal = unsafe { adapter.as_hal::<wgpu::hal::api::Vulkan>() }?;
-    if hal.physical_device_capabilities().properties().api_version < ash::vk::API_VERSION_1_1 {
-        return None;
+    if let Some(hal) = unsafe { adapter.as_hal::<wgpu::hal::api::Vulkan>() } {
+        if hal.physical_device_capabilities().properties().api_version < ash::vk::API_VERSION_1_1 {
+            return None;
+        }
+        let mut ids = ash::vk::PhysicalDeviceIDProperties::default();
+        let mut properties = ash::vk::PhysicalDeviceProperties2::default().push_next(&mut ids);
+        unsafe {
+            hal.shared_instance()
+                .raw_instance()
+                .get_physical_device_properties2(hal.raw_physical_device(), &mut properties);
+        }
+        let mut id = String::from("uuid:");
+        for byte in ids.device_uuid {
+            let _ = write!(id, "{byte:02x}");
+        }
+        return Some(id);
     }
-    let mut ids = ash::vk::PhysicalDeviceIDProperties::default();
-    let mut properties = ash::vk::PhysicalDeviceProperties2::default().push_next(&mut ids);
-    unsafe {
-        hal.shared_instance()
-            .raw_instance()
-            .get_physical_device_properties2(hal.raw_physical_device(), &mut properties);
+    #[cfg(target_os = "windows")]
+    {
+        let info = adapter.get_info();
+        Some(format!("pci:{:04x}:{:04x}", info.vendor, info.device))
     }
-    let mut id = String::from("uuid:");
-    for byte in ids.device_uuid {
-        let _ = write!(id, "{byte:02x}");
+    #[cfg(not(target_os = "windows"))]
+    {
+        None
     }
-    Some(id)
 }
 
 pub(super) fn classify(device_type: wgpu::DeviceType) -> GraphicsTier {

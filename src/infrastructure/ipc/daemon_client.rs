@@ -5,10 +5,14 @@ use serde_json::Value;
 
 use crate::infrastructure::runtime::Wake;
 
+#[cfg(unix)]
 use super::client::IpcHandle;
 
 enum Transport {
+    #[cfg(unix)]
     Socket(IpcHandle),
+    #[cfg(not(unix))]
+    Disconnected,
     #[cfg(test)]
     Recording {
         calls: std::sync::Mutex<Vec<(String, Value)>>,
@@ -24,12 +28,27 @@ pub struct DaemonClient {
 
 impl DaemonClient {
     pub fn start(tx: UnboundedSender<Wake>) -> Self {
-        Self { transport: Arc::new(Transport::Socket(IpcHandle::start(tx))) }
+        #[cfg(unix)]
+        {
+            Self { transport: Arc::new(Transport::Socket(IpcHandle::start(tx))) }
+        }
+        #[cfg(not(unix))]
+        {
+            let _ = tx;
+            Self { transport: Arc::new(Transport::Disconnected) }
+        }
     }
 
     #[cfg(test)]
     pub fn disconnected() -> Self {
-        Self { transport: Arc::new(Transport::Socket(IpcHandle::disconnected())) }
+        #[cfg(unix)]
+        {
+            Self { transport: Arc::new(Transport::Socket(IpcHandle::disconnected())) }
+        }
+        #[cfg(not(unix))]
+        {
+            Self { transport: Arc::new(Transport::Disconnected) }
+        }
     }
 
     #[cfg(test)]
@@ -57,7 +76,13 @@ impl DaemonClient {
 
     pub fn call(&self, method: &str, params: Value) -> u64 {
         match self.transport.as_ref() {
+            #[cfg(unix)]
             Transport::Socket(handle) => handle.call(method, params),
+            #[cfg(not(unix))]
+            Transport::Disconnected => {
+                let _ = (method, params);
+                0
+            }
             #[cfg(test)]
             Transport::Recording { calls, next_id, observer } => {
                 if let Some(observer) = observer {
@@ -75,7 +100,10 @@ impl DaemonClient {
     #[cfg(test)]
     pub fn drain_calls(&self) -> Vec<(String, Value)> {
         match self.transport.as_ref() {
+            #[cfg(unix)]
             Transport::Socket(_) => Vec::new(),
+            #[cfg(not(unix))]
+            Transport::Disconnected => Vec::new(),
             Transport::Recording { calls, .. } => std::mem::take(
                 &mut *calls.lock().unwrap_or_else(std::sync::PoisonError::into_inner),
             ),

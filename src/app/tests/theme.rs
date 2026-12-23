@@ -889,6 +889,7 @@ fn unsubscribe_warns() {
     );
 }
 
+#[cfg(unix)]
 #[test]
 fn config_mode_0600() {
     use std::os::unix::fs::PermissionsExt;

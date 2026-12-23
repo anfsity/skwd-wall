@@ -58,7 +58,17 @@ pub fn run() -> Result<(), String> {
         unsafe { std::env::set_var("WGPU_BACKEND", "vulkan") };
         run_linux()
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(target_os = "windows")]
+    {
+        if std::env::var_os("WGPU_BACKEND").is_none() {
+            unsafe { std::env::set_var("WGPU_BACKEND", "dx12") };
+        }
+        if std::env::var_os("WGPU_DX12_PRESENTATION_SYSTEM").is_none() {
+            unsafe { std::env::set_var("WGPU_DX12_PRESENTATION_SYSTEM", "visual") };
+        }
+        run_winit()
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
     run_winit()
 }
 
@@ -126,7 +136,14 @@ fn configure_thumbnail_profile() {
 }
 
 pub(super) fn compressed_thumbnail_profile(value: Option<&str>) -> bool {
-    !value.is_some_and(|value| value.eq_ignore_ascii_case("rgba-poc"))
+    #[cfg(windows)]
+    {
+        value.is_some_and(|value| value.eq_ignore_ascii_case("bc"))
+    }
+    #[cfg(not(windows))]
+    {
+        !value.is_some_and(|value| value.eq_ignore_ascii_case("rgba-poc"))
+    }
 }
 
 fn configure_picker_power_preference() {
@@ -581,19 +598,51 @@ pub(super) fn startup_fonts() -> Vec<std::borrow::Cow<'static, [u8]>> {
     vec![ui_font_bytes(crate::i18n::active_script()).into(), NERD_FONT_BYTES.into()]
 }
 
+#[cfg(target_os = "windows")]
+fn windows_overlay_window_settings() -> iced::window::Settings {
+    use windows::Win32::UI::HiDpi::{
+        DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForSystem, SetProcessDpiAwarenessContext,
+    };
+    use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_CXSCREEN, SM_CYSCREEN};
+
+    let (width, height) = unsafe {
+        let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        let dpi = GetDpiForSystem().max(96);
+        let scale = dpi as f32 / 96.0;
+        let phys_w = GetSystemMetrics(SM_CXSCREEN).max(1280) as f32;
+        let phys_h = GetSystemMetrics(SM_CYSCREEN).max(720) as f32;
+        ((phys_w / scale).round(), (phys_h / scale).round())
+    };
+    log::info!("windows overlay logical size: {width}x{height}");
+    iced::window::Settings {
+        size: iced::Size::new(width, height),
+        position: iced::window::Position::Specific(iced::Point::ORIGIN),
+        fullscreen: false,
+        decorations: false,
+        transparent: true,
+        resizable: false,
+        level: iced::window::Level::AlwaysOnTop,
+        ..iced::window::Settings::default()
+    }
+}
+
 fn run_winit() -> Result<(), String> {
     log::info!("shell mode: winit");
+    #[cfg(target_os = "windows")]
+    let window = windows_overlay_window_settings();
+    #[cfg(not(target_os = "windows"))]
+    let window = iced::window::Settings {
+        fullscreen: true,
+        decorations: false,
+        transparent: true,
+        level: iced::window::Level::AlwaysOnTop,
+        ..iced::window::Settings::default()
+    };
     iced::application(app::App::default, app::update, app::view_single)
         .settings(iced::Settings { fonts: startup_fonts(), ..iced::Settings::default() })
         .default_font(crate::frontend::ui::UI_FONT)
         .antialiasing(true)
-        .window(iced::window::Settings {
-            fullscreen: true,
-            decorations: false,
-            transparent: true,
-            level: iced::window::Level::AlwaysOnTop,
-            ..iced::window::Settings::default()
-        })
+        .window(window)
         .style(app::style)
         .subscription(app::subscription)
         .executor::<SmallExec>()

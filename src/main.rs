@@ -149,7 +149,14 @@ fn main() {
 
 pub fn hard_exit(code: i32) -> ! {
     flush_obs_guards();
-    unsafe { libc::_exit(code) }
+    #[cfg(unix)]
+    unsafe {
+        libc::_exit(code)
+    }
+    #[cfg(not(unix))]
+    {
+        std::process::exit(code)
+    }
 }
 
 fn flush_obs_guards() {

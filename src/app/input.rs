@@ -20,6 +20,9 @@ pub(crate) fn on_event(event: Event, status: event::Status, window: window::Id) 
     if let Event::Window(window::Event::Opened { size, .. }) = event {
         return Some(Message::WindowOpened { id: window, width: size.width, height: size.height });
     }
+    if let Event::Window(window::Event::CloseRequested) = event {
+        return Some(Message::Exit);
+    }
     if let Event::Window(window::Event::Unfocused) = event {
         return Some(Message::WindowUnfocused);
     }
@@ -29,18 +32,25 @@ pub(crate) fn on_event(event: Event, status: event::Status, window: window::Id) 
     if let Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) = event {
         return Some(Message::PointerUp);
     }
-    if let Event::Keyboard(keyboard::Event::KeyReleased { key, .. }) = event {
+    if let Event::Keyboard(keyboard::Event::KeyReleased { key, physical_key, .. }) = event {
+        let key = normalize_escape_key(key, physical_key);
         return Some(Message::KeyReleased(key));
     }
     if status == event::Status::Captured
-        && let Event::Keyboard(keyboard::Event::KeyPressed { key, modifiers, .. }) = &event
+        && let Event::Keyboard(keyboard::Event::KeyPressed {
+            key,
+            physical_key,
+            modifiers,
+            ..
+        }) = &event
     {
+        let key = normalize_escape_key(key.clone(), *physical_key);
         if matches!(
             key,
             keyboard::Key::Named(keyboard::key::Named::Escape | keyboard::key::Named::Tab)
-        ) || reaches_bindings_from_text(key, *modifiers)
+        ) || reaches_bindings_from_text(&key, *modifiers)
         {
-            return Some(Message::KeyPressed(key.clone(), *modifiers));
+            return Some(Message::KeyPressed(key, *modifiers));
         }
         return None;
     } else if status == event::Status::Captured
@@ -49,10 +59,21 @@ pub(crate) fn on_event(event: Event, status: event::Status, window: window::Id) 
         return None;
     }
     match event {
-        Event::Keyboard(keyboard::Event::KeyPressed { key, modifiers, .. }) => {
-            Some(Message::KeyPressed(key, modifiers))
+        Event::Keyboard(keyboard::Event::KeyPressed { key, physical_key, modifiers, .. }) => {
+            Some(Message::KeyPressed(normalize_escape_key(key, physical_key), modifiers))
         }
         _ => None,
+    }
+}
+
+fn normalize_escape_key(
+    key: keyboard::Key,
+    physical_key: keyboard::key::Physical,
+) -> keyboard::Key {
+    if physical_key == keyboard::key::Physical::Code(keyboard::key::Code::Escape) {
+        keyboard::Key::Named(keyboard::key::Named::Escape)
+    } else {
+        key
     }
 }
 

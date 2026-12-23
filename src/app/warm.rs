@@ -41,7 +41,14 @@ pub(crate) fn adopt_first_window(
     app.scene.begin_open_fade();
     app.retick();
     log::info!("adopted initial surface {id:?} as the overlay");
-    iced::Task::none()
+    #[cfg(target_os = "windows")]
+    {
+        iced::window::gain_focus(id)
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        iced::Task::none()
+    }
 }
 
 pub(crate) fn sync_output(app: &mut App, output: Option<String>) {

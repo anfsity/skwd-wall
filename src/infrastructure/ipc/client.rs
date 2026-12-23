@@ -1,23 +1,40 @@
+#[cfg(unix)]
 use std::io::{BufRead, BufReader, Write};
+#[cfg(unix)]
 use std::os::unix::net::UnixStream;
+#[cfg(unix)]
 use std::path::{Path, PathBuf};
+#[cfg(unix)]
 use std::sync::atomic::{AtomicU64, Ordering};
+#[cfg(unix)]
 use std::sync::{Arc, Mutex};
+#[cfg(unix)]
 use std::time::Duration;
 
+#[cfg(unix)]
 use futures_channel::mpsc::UnboundedSender;
+#[cfg(unix)]
 use log::{debug, info, warn};
 use serde_json::Value;
 
+#[cfg(unix)]
 use crate::infrastructure::executable;
+#[cfg(unix)]
 use crate::infrastructure::runtime::Wake;
 
+#[cfg(unix)]
 const BACKOFF_BASE: Duration = Duration::from_millis(250);
+#[cfg(unix)]
 const BACKOFF_MAX: Duration = Duration::from_secs(1);
+#[cfg(unix)]
 const BACKOFF_RESET_AFTER: Duration = Duration::from_secs(5);
+#[cfg(unix)]
 const LINE_BUF_MAX: usize = 64 * 1024;
+#[cfg(unix)]
 const SOCKET_WAIT: Duration = Duration::from_secs(15);
+#[cfg(unix)]
 const WRITE_TIMEOUT: Duration = Duration::from_secs(2);
+#[cfg(unix)]
 const SPAWN_COOLDOWN: Duration = Duration::from_secs(30);
 #[derive(Debug, Clone)]
 pub enum IpcMsg {
@@ -27,16 +44,19 @@ pub enum IpcMsg {
     Event { name: String, data: Value },
 }
 
+#[cfg(unix)]
 #[derive(Clone)]
 pub struct IpcHandle {
     stream: Arc<Mutex<Option<UnixStream>>>,
     next_id: Arc<AtomicU64>,
 }
 
+#[cfg(unix)]
 fn resolve_socket_path() -> PathBuf {
     wall_proto::resolve_socket()
 }
 
+#[cfg(unix)]
 impl IpcHandle {
     #[cfg(test)]
     pub(super) fn disconnected() -> Self {
@@ -77,6 +97,7 @@ impl IpcHandle {
     }
 }
 
+#[cfg(unix)]
 fn spawn_walld() {
     let Some(bin) = executable::discover(&["skwd-walld"]) else {
         warn!("executable skwd-walld not found beside Wall or on PATH; start Deck manually");
@@ -94,6 +115,7 @@ fn spawn_walld() {
     }
 }
 
+#[cfg(unix)]
 fn reader_loop(handle: &IpcHandle, tx: &UnboundedSender<Wake>, socket: Option<&Path>) {
     let mut backoff = BACKOFF_BASE;
     let mut last_spawn: Option<std::time::Instant> = None;
@@ -127,12 +149,14 @@ fn reader_loop(handle: &IpcHandle, tx: &UnboundedSender<Wake>, socket: Option<&P
     }
 }
 
+#[cfg(unix)]
 enum Served {
     Ended,
     CloneFailed,
     WakeGone,
 }
 
+#[cfg(unix)]
 fn serve_connection(
     handle: &IpcHandle,
     tx: &UnboundedSender<Wake>,
@@ -173,6 +197,7 @@ fn serve_connection(
     }
 }
 
+#[cfg(unix)]
 fn read_session(read_stream: UnixStream, tx: &UnboundedSender<Wake>) {
     let mut reader = BufReader::new(read_stream);
     let mut line = String::new();
@@ -193,6 +218,7 @@ fn read_session(read_stream: UnixStream, tx: &UnboundedSender<Wake>) {
     }
 }
 
+#[cfg(unix)]
 fn dispatch_line(line: &str, tx: &UnboundedSender<Wake>) {
     match serde_json::from_str::<wall_proto::ServerMessage>(line) {
         Ok(wall_proto::ServerMessage::Event(ev)) => {
@@ -209,6 +235,7 @@ fn dispatch_line(line: &str, tx: &UnboundedSender<Wake>) {
     }
 }
 
+#[cfg(unix)]
 fn try_spawn_walld(
     path: &std::path::Path,
     env_override: bool,
@@ -223,10 +250,12 @@ fn try_spawn_walld(
     wait_for_socket(path, SOCKET_WAIT)
 }
 
+#[cfg(unix)]
 fn may_spawn_walld(env_override: bool, since_last_spawn: Option<Duration>) -> bool {
     !env_override && since_last_spawn.is_none_or(|elapsed| elapsed >= SPAWN_COOLDOWN)
 }
 
+#[cfg(unix)]
 fn wait_for_socket(path: &std::path::Path, timeout: Duration) -> bool {
     let start = std::time::Instant::now();
     while start.elapsed() < timeout {
@@ -238,4 +267,5 @@ fn wait_for_socket(path: &std::path::Path, timeout: Duration) -> bool {
     false
 }
 
+#[cfg(all(test, unix))]
 mod tests;

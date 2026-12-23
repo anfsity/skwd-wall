@@ -271,7 +271,8 @@ fn contract_globals() {
     ];
     let mut offenders = Vec::new();
     for path in files {
-        let relative = path.strip_prefix(root).unwrap_or(&path).display().to_string();
+        let relative =
+            path.strip_prefix(root).unwrap_or(&path).display().to_string().replace('\\', "/");
         let source = fs::read_to_string(&path)
             .unwrap_or_else(|err| panic!("read {}: {err}", path.display()));
         for (index, line) in source.lines().enumerate() {

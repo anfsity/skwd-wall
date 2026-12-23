@@ -56,6 +56,7 @@ impl LiveStreamer {
             .ok()?;
         let stdin = child.stdin.take()?;
         let mut stdout = child.stdout.take()?;
+        #[cfg(target_os = "linux")]
         unsafe {
             use std::os::fd::AsRawFd;
             libc::fcntl(stdout.as_raw_fd(), libc::F_SETPIPE_SZ, 1_048_576);
