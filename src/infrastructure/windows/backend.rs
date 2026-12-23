@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
@@ -18,6 +18,12 @@ use super::apply::{
 };
 use super::metadata::{CachedAnalysis, LastActiveWallpaper, LibraryStore};
 use super::scanner::{PendingThumb, read_config_json, scan_library};
+use super::sources::{
+    RemoteMediaWorkers, download_catalog, handle_preview, is_helper_available, is_steam_running,
+    list_catalog, require_source, require_workshop_preview, steam_details, steam_download,
+    steam_preview_cache_id, steam_search, steam_unsubscribe, wallhaven_collections,
+    wallhaven_download, wallhaven_search,
+};
 use super::thumbnails::generate_thumbnail_and_analysis;
 use super::video::{
     PlaybackPolicy, VideoPlayer, generate_video_thumbnail_and_analysis, playback_status_json,
@@ -96,11 +102,12 @@ fn backend_loop(
     let (thumb_tx, thumb_rx) = mpsc::channel::<PendingThumb>();
     let video_player = VideoPlayer::start(wake_tx.clone());
     video_player.update_policy(PlaybackPolicy::from_config(&config));
+    let remote_media = RemoteMediaWorkers::start(wake_tx.clone());
     let initial_we = discover_we(&config);
     let mut we_controller = WeController::new(initial_we.exe.clone());
     let mut current = detect_initial_wallpaper(&config);
     let mut path_to_key: HashMap<String, String> = HashMap::new();
-    let mut we_id_to_dir: HashMap<String, PathBuf> = HashMap::new();
+    let we_id_to_dir: Arc<Mutex<HashMap<String, PathBuf>>> = Arc::new(Mutex::new(HashMap::new()));
     let mut theme_preview_cache: HashMap<String, Value> = HashMap::new();
     let initial_roots = watched_roots(&config, &initial_we.workshop_dirs);
     let fs_watcher = LibraryWatcher::start(initial_roots, wake_tx.clone());
@@ -140,7 +147,7 @@ fn backend_loop(
                 &store,
                 &thumb_tx,
                 &mut path_to_key,
-                &mut we_id_to_dir,
+                &we_id_to_dir,
                 &mut we_controller,
                 fs_watcher.as_ref(),
             );
@@ -160,6 +167,17 @@ fn backend_loop(
             refresh_static_wallpaper_fill(&cache_dir, &mut current);
             continue;
         }
+        if try_dispatch_async_source_rpc(
+            &cmd.method,
+            &cmd.params,
+            cmd.id,
+            &cache_dir,
+            &remote_media,
+            &we_id_to_dir,
+            wake_tx,
+        ) {
+            continue;
+        }
 
         match dispatch_rpc(
             &cmd.method,
@@ -170,9 +188,10 @@ fn backend_loop(
             &thumb_tx,
             fs_watcher.as_ref(),
             &video_player,
+            &remote_media,
             &mut we_controller,
             &mut path_to_key,
-            &mut we_id_to_dir,
+            &we_id_to_dir,
             &mut theme_preview_cache,
             &mut current,
             wake_tx,
@@ -181,6 +200,81 @@ fn backend_loop(
             Err(error) => send_err(wake_tx, cmd.id, error),
         }
     }
+}
+
+fn try_dispatch_async_source_rpc(
+    method: &str,
+    params: &Value,
+    request_id: u64,
+    cache_dir: &Path,
+    remote_media: &RemoteMediaWorkers,
+    we_id_to_dir: &Arc<Mutex<HashMap<String, PathBuf>>>,
+    wake_tx: &UnboundedSender<Wake>,
+) -> bool {
+    if !matches!(
+        method,
+        wall_proto::rpc::WALLHAVEN_SEARCH
+            | wall_proto::rpc::WALLHAVEN_COLLECTIONS
+            | wall_proto::rpc::STEAM_SEARCH
+            | wall_proto::rpc::SOURCE_LIST
+            | wall_proto::rpc::SOURCE_DETAILS
+    ) {
+        return false;
+    }
+
+    let method = method.to_string();
+    let params = params.clone();
+    let cache_dir = cache_dir.to_path_buf();
+    let workers = remote_media.clone();
+    let local_we_ids: HashSet<String> = if method == wall_proto::rpc::STEAM_SEARCH {
+        we_id_to_dir
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .keys()
+            .cloned()
+            .collect()
+    } else {
+        HashSet::new()
+    };
+    let wake = wake_tx.clone();
+
+    if let Err(err) = std::thread::Builder::new().name("win-source-rpc".into()).spawn(move || {
+        let config = read_config_json();
+        let outcome = match method.as_str() {
+            wall_proto::rpc::WALLHAVEN_SEARCH => {
+                wallhaven_search(&params, &config, &cache_dir, &workers)
+            }
+            wall_proto::rpc::WALLHAVEN_COLLECTIONS => wallhaven_collections(&config),
+            wall_proto::rpc::STEAM_SEARCH => {
+                steam_search(&params, &config, &local_we_ids, &cache_dir, &workers)
+            }
+            wall_proto::rpc::SOURCE_LIST => {
+                let source = params.get("source").and_then(Value::as_str).unwrap_or_default();
+                list_catalog(source, &params, &config, &cache_dir, &workers)
+            }
+            wall_proto::rpc::SOURCE_DETAILS => {
+                let source = params.get("source").and_then(Value::as_str).unwrap_or_default();
+                let id = params.get("id").and_then(Value::as_str).unwrap_or_default();
+                if source == wall_proto::sources::Provider::Steam.key() {
+                    steam_details(id, &config)
+                } else {
+                    Err(format!("source.details unsupported for '{source}'"))
+                }
+            }
+            _ => Err(format!("unexpected async source rpc: {method}")),
+        };
+        match outcome {
+            Ok(result) => send_ok(&wake, request_id, result),
+            Err(message) => send_err(&wake, request_id, wall_proto::ErrorInfo { code: -1, message }),
+        }
+    }) {
+        send_err(
+            wake_tx,
+            request_id,
+            wall_proto::ErrorInfo { code: -1, message: format!("spawn source rpc thread: {err}") },
+        );
+    }
+    true
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -193,9 +287,10 @@ fn dispatch_rpc(
     thumb_tx: &Sender<PendingThumb>,
     fs_watcher: Option<&LibraryWatcher>,
     video_player: &VideoPlayer,
+    remote_media: &RemoteMediaWorkers,
     we_controller: &mut WeController,
     path_to_key: &mut HashMap<String, String>,
-    we_id_to_dir: &mut HashMap<String, PathBuf>,
+    we_id_to_dir: &Arc<Mutex<HashMap<String, PathBuf>>>,
     theme_preview_cache: &mut HashMap<String, Value>,
     current: &mut CurrentWallpaper,
     wake_tx: &UnboundedSender<Wake>,
@@ -222,6 +317,73 @@ fn dispatch_rpc(
             current,
             wake_tx,
         ),
+        wall_proto::rpc::WALLHAVEN_PREVIEW => {
+            let (id, url, refresh) = parse_preview_params(params)?;
+            Ok(handle_preview(
+                remote_media,
+                cache_dir,
+                "wallhaven",
+                &id,
+                &id,
+                url,
+                refresh,
+                |u| require_source("wallhaven", u),
+            ))
+        }
+        wall_proto::rpc::WALLHAVEN_DOWNLOAD => {
+            let (id, url, _) = parse_preview_params(params)?;
+            let config = read_config_json();
+            wallhaven_download(&id, &url, &config, cache_dir, wake_tx)
+                .map_err(|message| wall_proto::ErrorInfo { code: -1, message })
+        }
+        wall_proto::rpc::STEAM_PREVIEW => {
+            let (id, url, refresh) = parse_preview_params(params)?;
+            let cache_id = steam_preview_cache_id(&id, &url);
+            Ok(handle_preview(
+                remote_media,
+                cache_dir,
+                "steam",
+                &id,
+                &cache_id,
+                url,
+                refresh,
+                require_workshop_preview,
+            ))
+        }
+        wall_proto::rpc::STEAM_DOWNLOAD => {
+            let id = params.get("id").and_then(Value::as_str).unwrap_or_default();
+            steam_download(id, we_id_to_dir, wake_tx)
+                .map_err(|message| wall_proto::ErrorInfo { code: -1, message })
+        }
+        wall_proto::rpc::SOURCE_PREVIEW => {
+            let source = params.get("source").and_then(Value::as_str).unwrap_or_default();
+            let (id, url, refresh) = parse_preview_params(params)?;
+            if source.is_empty() {
+                return Err(wall_proto::ErrorInfo {
+                    code: -32602,
+                    message: String::from("source.preview requires source"),
+                });
+            }
+            let src_owned = source.to_string();
+            Ok(handle_preview(
+                remote_media,
+                cache_dir,
+                source,
+                &id,
+                &id,
+                url,
+                refresh,
+                move |u| require_source(&src_owned, u),
+            ))
+        }
+        wall_proto::rpc::SOURCE_DOWNLOAD => {
+            let source = params.get("source").and_then(Value::as_str).unwrap_or_default();
+            let (id, url, _) = parse_preview_params(params)?;
+            let track_url = params.get("track_url").and_then(Value::as_str).unwrap_or_default();
+            let config = read_config_json();
+            download_catalog(source, &id, &url, track_url, &config, wake_tx)
+                .map_err(|message| wall_proto::ErrorInfo { code: -1, message })
+        }
         wall_proto::rpc::WALL_SET_AUDIO => {
             let mute = params.get("mute").and_then(Value::as_bool);
             let volume = params.get("volume").and_then(Value::as_u64).map(|v| v.min(100) as u32);
@@ -376,12 +538,25 @@ fn dispatch_rpc(
     }
 }
 
+fn parse_preview_params(params: &Value) -> Result<(String, String, bool), wall_proto::ErrorInfo> {
+    let id = params.get("id").and_then(Value::as_str).unwrap_or_default().to_string();
+    let url = params.get("full_url").and_then(Value::as_str).unwrap_or_default().to_string();
+    let refresh = params.get("refresh").and_then(Value::as_bool).unwrap_or(false);
+    if id.is_empty() || url.is_empty() {
+        return Err(wall_proto::ErrorInfo {
+            code: -32602,
+            message: String::from("missing id or full_url"),
+        });
+    }
+    Ok((id, url, refresh))
+}
+
 fn handle_wall_list(
     cache_dir: &Path,
     store: &Arc<Mutex<LibraryStore>>,
     thumb_tx: &Sender<PendingThumb>,
     path_to_key: &mut HashMap<String, String>,
-    we_id_to_dir: &mut HashMap<String, PathBuf>,
+    we_id_to_dir: &Arc<Mutex<HashMap<String, PathBuf>>>,
     we_controller: &mut WeController,
     fs_watcher: Option<&LibraryWatcher>,
 ) -> Value {
@@ -403,15 +578,19 @@ fn handle_wall_list(
     let mut all_roots = scan.roots;
     let mut we_count = 0usize;
 
-    we_id_to_dir.clear();
-    if let Some(we_output) = we_scan {
-        we_count = we_output.items.len();
-        items.extend(we_output.items);
-        pending_thumbs.extend(we_output.pending_thumbs);
-        *we_id_to_dir = we_output.id_to_dir;
-        for dir in &we_env.workshop_dirs {
-            if !all_roots.iter().any(|existing| existing == dir) {
-                all_roots.push(dir.clone());
+    {
+        let mut dir_map =
+            we_id_to_dir.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        dir_map.clear();
+        if let Some(we_output) = we_scan {
+            we_count = we_output.items.len();
+            items.extend(we_output.items);
+            pending_thumbs.extend(we_output.pending_thumbs);
+            *dir_map = we_output.id_to_dir;
+            for dir in &we_env.workshop_dirs {
+                if !all_roots.iter().any(|existing| existing == dir) {
+                    all_roots.push(dir.clone());
+                }
             }
         }
     }
@@ -449,7 +628,7 @@ fn handle_wall_remove(
     video_player: &VideoPlayer,
     we_controller: &mut WeController,
     path_to_key: &mut HashMap<String, String>,
-    we_id_to_dir: &mut HashMap<String, PathBuf>,
+    we_id_to_dir: &Arc<Mutex<HashMap<String, PathBuf>>>,
     current: &mut CurrentWallpaper,
     wake_tx: &UnboundedSender<Wake>,
 ) -> Result<Value, wall_proto::ErrorInfo> {
@@ -457,20 +636,6 @@ fn handle_wall_remove(
         serde_json::from_value(params.clone()).unwrap_or_default();
 
     if let Some(we_id) = parsed.we_id.filter(|id| !id.is_empty()) {
-        if parsed.unsubscribe == Some(true) {
-            return Err(wall_proto::ErrorInfo {
-                code: -32000,
-                message: String::from(
-                    "unsubscribing Steam Workshop items is not supported via Wallpaper Engine CLI; unsubscribe in Steam instead",
-                ),
-            });
-        }
-        let Some(item_dir) = we_id_to_dir.remove(&we_id) else {
-            return Err(wall_proto::ErrorInfo {
-                code: -32602,
-                message: format!("unknown Wallpaper Engine workshop id: {we_id}"),
-            });
-        };
         if current.kind == wall_proto::kind::WE && current.we_id == we_id {
             we_controller.close_wallpaper();
             current.kind.clear();
@@ -478,11 +643,32 @@ fn handle_wall_remove(
             current.name.clear();
             current.we_id.clear();
         }
-        move_to_recycle_bin(&item_dir)
-            .map_err(|message| wall_proto::ErrorInfo { code: -32000, message })?;
+        let unsubscribed = if parsed.unsubscribe == Some(true) {
+            steam_unsubscribe(&we_id)
+                .map_err(|message| wall_proto::ErrorInfo { code: -32000, message })?;
+            we_id_to_dir
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .remove(&we_id);
+            true
+        } else {
+            let item_dir = we_id_to_dir
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .remove(&we_id);
+            let Some(item_dir) = item_dir else {
+                return Err(wall_proto::ErrorInfo {
+                    code: -32602,
+                    message: format!("unknown Wallpaper Engine workshop id: {we_id}"),
+                });
+            };
+            move_to_recycle_bin(&item_dir)
+                .map_err(|message| wall_proto::ErrorInfo { code: -32000, message })?;
+            info!("windows workshop wallpaper moved to recycle bin: {}", item_dir.display());
+            false
+        };
         let key = format!("we:{we_id}");
         remove_store_metadata(store, cache_dir, &key);
-        info!("windows workshop wallpaper moved to recycle bin: {}", item_dir.display());
         send_event(
             wake_tx,
             wall_proto::ev::REMOVED,
@@ -491,7 +677,7 @@ fn handle_wall_remove(
         );
         return Ok(serde_json::to_value(wall_proto::WallRemoveResult {
             removed: key,
-            unsubscribed: false,
+            unsubscribed,
         })
         .unwrap_or(json!({})));
     }
@@ -562,7 +748,7 @@ fn handle_wall_apply(
     video_player: &VideoPlayer,
     we_controller: &mut WeController,
     path_to_key: &HashMap<String, String>,
-    we_id_to_dir: &HashMap<String, PathBuf>,
+    we_id_to_dir: &Arc<Mutex<HashMap<String, PathBuf>>>,
     current: &mut CurrentWallpaper,
     wake_tx: &UnboundedSender<Wake>,
 ) -> Result<Value, wall_proto::ErrorInfo> {
@@ -786,7 +972,7 @@ fn apply_we_wallpaper(
     store: &Arc<Mutex<LibraryStore>>,
     video_player: &VideoPlayer,
     we_controller: &mut WeController,
-    we_id_to_dir: &HashMap<String, PathBuf>,
+    we_id_to_dir: &Arc<Mutex<HashMap<String, PathBuf>>>,
     current: &mut CurrentWallpaper,
     wake_tx: &UnboundedSender<Wake>,
 ) -> Result<Value, wall_proto::ErrorInfo> {
@@ -797,12 +983,18 @@ fn apply_we_wallpaper(
             message: String::from("wall.apply for type 'we' requires a non-empty we_id"),
         });
     }
-    let Some(project_dir) = we_id_to_dir.get(we_id) else {
+    let project_dir = we_id_to_dir
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .get(we_id)
+        .cloned();
+    let Some(project_dir) = project_dir else {
         return Err(wall_proto::ErrorInfo {
             code: -32602,
             message: format!("unknown Wallpaper Engine workshop id: {we_id}"),
         });
     };
+    let project_dir = project_dir.as_path();
     // Settings placement/background updates re-invoke wall.apply with no_transition=true;
     // Wallpaper Engine manages its own scaling internally, so avoid redundantly reloading it.
     if params.get("no_transition").and_then(Value::as_bool) == Some(true)
@@ -916,7 +1108,7 @@ fn restore_saved_we_properties(
 fn handle_we_properties(
     params: &Value,
     store: &Arc<Mutex<LibraryStore>>,
-    we_id_to_dir: &HashMap<String, PathBuf>,
+    we_id_to_dir: &Arc<Mutex<HashMap<String, PathBuf>>>,
 ) -> Result<Value, wall_proto::ErrorInfo> {
     let we_id = params.get("we_id").and_then(Value::as_str).map(str::trim).unwrap_or_default();
     if we_id.is_empty() {
@@ -925,7 +1117,12 @@ fn handle_we_properties(
             message: String::from("wall.we_properties requires we_id"),
         });
     }
-    let Some(project_dir) = we_id_to_dir.get(we_id) else {
+    let project_dir = we_id_to_dir
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .get(we_id)
+        .cloned();
+    let Some(project_dir) = project_dir else {
         return Err(wall_proto::ErrorInfo {
             code: -32602,
             message: format!("unknown Wallpaper Engine workshop id: {we_id}"),
@@ -935,7 +1132,7 @@ fn handle_we_properties(
         let guard = store.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         guard.we_properties.get(we_id).cloned()
     };
-    let properties = read_properties(project_dir, overrides.as_ref())
+    let properties = read_properties(&project_dir, overrides.as_ref())
         .map_err(|message| wall_proto::ErrorInfo { code: -32000, message })?;
     Ok(json!({
         "we_id": we_id,
@@ -950,7 +1147,7 @@ fn handle_set_we_property(
     cache_dir: &Path,
     store: &Arc<Mutex<LibraryStore>>,
     we_controller: &WeController,
-    we_id_to_dir: &HashMap<String, PathBuf>,
+    we_id_to_dir: &Arc<Mutex<HashMap<String, PathBuf>>>,
     current: &CurrentWallpaper,
 ) -> Result<Value, wall_proto::ErrorInfo> {
     let we_id = params.get("we_id").and_then(Value::as_str).map(str::trim).unwrap_or_default();
@@ -960,7 +1157,12 @@ fn handle_set_we_property(
             message: String::from("wall.set_we_property requires we_id"),
         });
     }
-    let Some(project_dir) = we_id_to_dir.get(we_id) else {
+    let project_dir = we_id_to_dir
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .get(we_id)
+        .cloned();
+    let Some(project_dir) = project_dir else {
         return Err(wall_proto::ErrorInfo {
             code: -32602,
             message: format!("unknown Wallpaper Engine workshop id: {we_id}"),
@@ -977,7 +1179,7 @@ fn handle_set_we_property(
             guard.save(cache_dir);
         }
         if is_active_we
-            && let Ok(payload) = build_apply_properties_payload(project_dir, &HashMap::new(), true)
+            && let Ok(payload) = build_apply_properties_payload(&project_dir, &HashMap::new(), true)
             && payload.as_object().is_some_and(|map| !map.is_empty())
             && let Err(err) = we_controller.apply_properties(&payload)
         {
@@ -1006,13 +1208,18 @@ fn handle_set_we_property(
 fn handle_reload_we(
     store: &Arc<Mutex<LibraryStore>>,
     we_controller: &mut WeController,
-    we_id_to_dir: &HashMap<String, PathBuf>,
+    we_id_to_dir: &Arc<Mutex<HashMap<String, PathBuf>>>,
     current: &CurrentWallpaper,
 ) {
     if current.kind != wall_proto::kind::WE || current.we_id.is_empty() {
         return;
     }
-    let Some(project_dir) = we_id_to_dir.get(&current.we_id) else {
+    let project_dir = we_id_to_dir
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .get(&current.we_id)
+        .cloned();
+    let Some(project_dir) = project_dir else {
         return;
     };
     let project_json = project_dir.join("project.json");
@@ -1021,7 +1228,7 @@ fn handle_reload_we(
         warn!("wallpaper engine reload failed for {}: {err}", current.we_id);
         return;
     }
-    restore_saved_we_properties(&current.we_id, project_dir, store, we_controller);
+    restore_saved_we_properties(&current.we_id, &project_dir, store, we_controller);
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1180,6 +1387,8 @@ fn status_response(watching: bool, video_player: &VideoPlayer) -> Value {
         ..wall_proto::LibraryWatchStatus::default()
     };
     let playback = playback_status_json(&video_player.snapshot());
+    let steam_helper_available = is_helper_available();
+    let steam_client_available = steam_helper_available && is_steam_running();
     json!({
         "version": env!("CARGO_PKG_VERSION"),
         "protocol": {
@@ -1188,8 +1397,8 @@ fn status_response(watching: bool, video_player: &VideoPlayer) -> Value {
         },
         "capabilities": [],
         "playback": playback,
-        "steam_helper_available": false,
-        "steam_client_available": false,
+        "steam_helper_available": steam_helper_available,
+        "steam_client_available": steam_client_available,
         "library_watch": library_watch,
     })
 }
@@ -1457,7 +1666,7 @@ fn restore_wallpaper_on_startup(
     store: &Arc<Mutex<LibraryStore>>,
     video_player: &VideoPlayer,
     we_controller: &mut WeController,
-    we_id_to_dir: &HashMap<String, PathBuf>,
+    we_id_to_dir: &Arc<Mutex<HashMap<String, PathBuf>>>,
     current: &mut CurrentWallpaper,
     wake_tx: &UnboundedSender<Wake>,
 ) {
@@ -1533,7 +1742,12 @@ fn restore_wallpaper_on_startup(
             if last.we_id.is_empty() || !we_controller.is_available() {
                 return;
             }
-            let Some(project_dir) = we_id_to_dir.get(&last.we_id) else {
+            let project_dir = we_id_to_dir
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .get(&last.we_id)
+                .cloned();
+            let Some(project_dir) = project_dir else {
                 return;
             };
             let project_json = project_dir.join("project.json");
@@ -1544,7 +1758,7 @@ fn restore_wallpaper_on_startup(
                     let mute = skwd_config::wallpaper_mute(&config);
                     let volume = skwd_config::wallpaper_volume(&config);
                     we_controller.set_muted(mute || volume == 0);
-                    restore_saved_we_properties(&last.we_id, project_dir, store, we_controller);
+                    restore_saved_we_properties(&last.we_id, &project_dir, store, we_controller);
                     info!("restored Wallpaper Engine wallpaper on startup: {}", last.we_id);
                     let path_str = project_json.to_string_lossy().into_owned();
                     current.kind = wall_proto::kind::WE.to_string();

@@ -52,6 +52,28 @@ New-Item -ItemType Directory -Path $InstallDir -Force | Out-Null
 Copy-Item -LiteralPath $BinaryPath -Destination $installedExe -Force
 Write-Host "Installed: $installedExe"
 
+# Optionally install skwd-steam.exe + steam_api64.dll for Steam Workshop browsing/downloading.
+$deckRoot = Join-Path (Split-Path -Parent $repoRoot) 'skwd-deck'
+$steamHelperExe = Join-Path $deckRoot 'target\release\skwd-steam.exe'
+$steamApiDll = Join-Path $deckRoot 'target\release\steam_api64.dll'
+if ((Test-Path -LiteralPath (Join-Path $deckRoot 'Cargo.toml')) -and ($Build -or -not (Test-Path -LiteralPath $steamHelperExe) -or -not (Test-Path -LiteralPath $steamApiDll))) {
+    Write-Host 'Building Steam Workshop helper (skwd-steam)...'
+    Push-Location $deckRoot
+    try {
+        & cargo build --release -p skwd-steam
+        if ($LASTEXITCODE -ne 0) {
+            Write-Warning "skwd-steam build failed (exit code $LASTEXITCODE); continuing without Steam helper"
+        }
+    } finally {
+        Pop-Location
+    }
+}
+if ((Test-Path -LiteralPath $steamHelperExe) -and (Test-Path -LiteralPath $steamApiDll)) {
+    Copy-Item -LiteralPath $steamHelperExe -Destination (Join-Path $InstallDir 'skwd-steam.exe') -Force
+    Copy-Item -LiteralPath $steamApiDll -Destination (Join-Path $InstallDir 'steam_api64.dll') -Force
+    Write-Host "Installed Steam helper: $(Join-Path $InstallDir 'skwd-steam.exe')"
+}
+
 if (-not $NoShortcut) {
     $startMenuDir = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs'
     $shortcutPath = Join-Path $startMenuDir 'Skwd-wall.lnk'
