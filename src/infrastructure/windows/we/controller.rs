@@ -9,10 +9,31 @@ use windows::Win32::Foundation::CloseHandle;
 use windows::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
 };
+use windows::Win32::UI::WindowsAndMessaging::FindWindowW;
+use windows::core::{PCWSTR, w};
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const CONTROL_TIMEOUT: Duration = Duration::from_secs(5);
-const COLD_START_WAIT: Duration = Duration::from_millis(1800);
+const COLD_START_TIMEOUT: Duration = Duration::from_secs(12);
+const COLD_START_SETTLE: Duration = Duration::from_millis(1200);
+const TRAY_WAIT_GRACE: Duration = Duration::from_millis(1500);
+const PROCESS_EXIT_GRACE: Duration = Duration::from_millis(1500);
+const POLL_INTERVAL: Duration = Duration::from_millis(100);
+const CONTROL_PACING: Duration = Duration::from_millis(250);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct WeReadiness {
+    pub process_running: bool,
+    pub event_window: bool,
+    pub tray_window: bool,
+    pub dx_init_window: bool,
+}
+
+impl WeReadiness {
+    pub(super) fn ipc_ready(self) -> bool {
+        self.event_window && !self.dx_init_window
+    }
+}
 
 pub(in crate::infrastructure::windows) struct WeController {
     exe: Option<PathBuf>,
@@ -20,11 +41,19 @@ pub(in crate::infrastructure::windows) struct WeController {
     active_monitors: Vec<usize>,
     muted: bool,
     paused: bool,
+    last_control_at: Option<Instant>,
 }
 
 impl WeController {
     pub(in crate::infrastructure::windows) fn new(exe: Option<PathBuf>) -> Self {
-        Self { exe, active: false, active_monitors: Vec::new(), muted: true, paused: false }
+        Self {
+            exe,
+            active: false,
+            active_monitors: Vec::new(),
+            muted: true,
+            paused: false,
+            last_control_at: None,
+        }
     }
 
     pub(in crate::infrastructure::windows) fn set_exe(&mut self, exe: Option<PathBuf>) {
@@ -36,7 +65,7 @@ impl WeController {
     }
 
     pub(in crate::infrastructure::windows) fn is_active(&self) -> bool {
-        self.active && is_we_running()
+        self.active && probe_we_readiness().ipc_ready()
     }
 
     pub(in crate::infrastructure::windows) fn is_muted(&self) -> bool {
@@ -78,34 +107,14 @@ impl WeController {
             None => (0..monitor_count.max(1)).collect(),
         };
 
-        let was_running = is_we_running();
-        let mut iter = targets.iter().copied();
-        if !was_running
-            && let Some(first_monitor) = iter.next()
-        {
-            // Cold launch: spawning wallpaper64.exe -control openWallpaper becomes the
-            // long-running Wallpaper Engine daemon, so launch detached and let IPC initialize.
-            let mon_str = first_monitor.to_string();
-            spawn_detached(
+        ensure_we_ipc_ready(&exe)?;
+
+        for monitor in &targets {
+            let mon_str = monitor.to_string();
+            self.run_paced_control(
                 &exe,
                 &["-control", "openWallpaper", "-file", &file_arg, "-monitor", &mon_str],
             )?;
-            wait_for_we_startup(COLD_START_WAIT);
-            for monitor in iter {
-                let mon_str = monitor.to_string();
-                run_control(
-                    &exe,
-                    &["-control", "openWallpaper", "-file", &file_arg, "-monitor", &mon_str],
-                )?;
-            }
-        } else {
-            for monitor in iter {
-                let mon_str = monitor.to_string();
-                run_control(
-                    &exe,
-                    &["-control", "openWallpaper", "-file", &file_arg, "-monitor", &mon_str],
-                )?;
-            }
         }
 
         self.active = true;
@@ -119,13 +128,13 @@ impl WeController {
         self.active = false;
         self.active_monitors.clear();
         self.paused = false;
-        let Some(exe) = self.exe.as_ref().filter(|p| p.is_file()) else {
+        let Some(exe) = self.exe.as_ref().filter(|p| p.is_file()).cloned() else {
             return;
         };
-        if !is_we_running() {
+        if !probe_we_readiness().ipc_ready() {
             return;
         }
-        if let Err(err) = run_control(exe, &["-control", "closeWallpaper"]) {
+        if let Err(err) = self.run_paced_control(&exe, &["-control", "closeWallpaper"]) {
             warn!("wallpaper engine closeWallpaper failed: {err}");
         } else {
             info!("wallpaper engine closed active wallpaper");
@@ -134,50 +143,54 @@ impl WeController {
 
     pub(in crate::infrastructure::windows) fn set_muted(&mut self, muted: bool) {
         self.muted = muted;
-        let Some(exe) = self.exe.as_ref().filter(|p| p.is_file()) else {
+        let Some(exe) = self.exe.as_ref().filter(|p| p.is_file()).cloned() else {
             return;
         };
-        if !is_we_running() {
+        if !probe_we_readiness().ipc_ready() {
             return;
         }
         let cmd = if muted { "mute" } else { "unmute" };
-        if let Err(err) = run_control(exe, &["-control", cmd]) {
+        if let Err(err) = self.run_paced_control(&exe, &["-control", cmd]) {
             warn!("wallpaper engine {cmd} failed: {err}");
         }
     }
 
     pub(in crate::infrastructure::windows) fn set_paused(&mut self, paused: bool) {
         self.paused = paused;
-        let Some(exe) = self.exe.as_ref().filter(|p| p.is_file()) else {
+        let Some(exe) = self.exe.as_ref().filter(|p| p.is_file()).cloned() else {
             return;
         };
-        if !is_we_running() {
+        if !probe_we_readiness().ipc_ready() {
             return;
         }
         let cmd = if paused { "pause" } else { "play" };
-        if let Err(err) = run_control(exe, &["-control", cmd]) {
+        if let Err(err) = self.run_paced_control(&exe, &["-control", cmd]) {
             warn!("wallpaper engine {cmd} failed: {err}");
         }
     }
 
     pub(in crate::infrastructure::windows) fn apply_properties(
-        &self,
+        &mut self,
         payload: &Value,
     ) -> Result<(), String> {
-        let Some(exe) = self.exe.as_ref().filter(|p| p.is_file()) else {
+        let Some(exe) = self.exe.as_ref().filter(|p| p.is_file()).cloned() else {
             return Ok(());
         };
-        if !is_we_running() {
+        if !probe_we_readiness().ipc_ready() {
             return Ok(());
         }
         let encoded = format_apply_properties_arg(payload)?;
-        if self.active_monitors.is_empty() {
-            return run_control(exe, &["-control", "applyProperties", "-properties", &encoded]);
+        let monitors = self.active_monitors.clone();
+        if monitors.is_empty() {
+            return self.run_paced_control(
+                &exe,
+                &["-control", "applyProperties", "-properties", &encoded],
+            );
         }
-        for &monitor in &self.active_monitors {
+        for monitor in monitors {
             let mon_str = monitor.to_string();
-            run_control(
-                exe,
+            self.run_paced_control(
+                &exe,
                 &[
                     "-control",
                     "applyProperties",
@@ -190,6 +203,18 @@ impl WeController {
         }
         Ok(())
     }
+
+    fn run_paced_control(&mut self, exe: &Path, args: &[&str]) -> Result<(), String> {
+        if let Some(remaining) =
+            self.last_control_at.and_then(|last| CONTROL_PACING.checked_sub(last.elapsed()))
+            && !remaining.is_zero()
+        {
+            std::thread::sleep(remaining);
+        }
+        let result = run_control(exe, args);
+        self.last_control_at = Some(Instant::now());
+        result
+    }
 }
 
 pub(super) fn format_apply_properties_arg(payload: &Value) -> Result<String, String> {
@@ -198,7 +223,103 @@ pub(super) fn format_apply_properties_arg(payload: &Value) -> Result<String, Str
     Ok(format!("RAW~({json_text})~END"))
 }
 
-pub(super) fn is_we_running() -> bool {
+fn ensure_we_ipc_ready(exe: &Path) -> Result<(), String> {
+    let initial = probe_we_readiness();
+    if initial.ipc_ready() {
+        return Ok(());
+    }
+
+    let launched_here = if initial.process_running {
+        info!("wallpaper engine process already running; waiting for WPEEventWindow");
+        false
+    } else {
+        // Wallpaper Engine's `-control` commands require an already-running background
+        // daemon (`WPEEventWindow`), so launch it silently first without `-control`.
+        info!("wallpaper engine not running; launching {} -silent", exe.display());
+        spawn_detached(exe, &["-silent"])?;
+        true
+    };
+
+    wait_for_we_ready(
+        launched_here,
+        COLD_START_TIMEOUT,
+        COLD_START_SETTLE,
+        TRAY_WAIT_GRACE,
+        PROCESS_EXIT_GRACE,
+        POLL_INTERVAL,
+        probe_we_readiness,
+        std::thread::sleep,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn wait_for_we_ready(
+    launched_here: bool,
+    timeout: Duration,
+    settle: Duration,
+    tray_grace: Duration,
+    process_exit_grace: Duration,
+    poll_interval: Duration,
+    mut probe: impl FnMut() -> WeReadiness,
+    mut sleep: impl FnMut(Duration),
+) -> Result<(), String> {
+    let mut elapsed = Duration::ZERO;
+    let mut event_seen_at: Option<Duration> = None;
+    let mut ready_since: Option<Duration> = None;
+
+    loop {
+        let state = probe();
+        if state.ipc_ready() {
+            let seen_at = *event_seen_at.get_or_insert(elapsed);
+            if state.tray_window || elapsed.saturating_sub(seen_at) >= tray_grace {
+                let since = *ready_since.get_or_insert(elapsed);
+                if elapsed.saturating_sub(since) >= settle {
+                    return Ok(());
+                }
+            }
+        } else {
+            ready_since = None;
+            if launched_here
+                && !state.process_running
+                && !state.event_window
+                && elapsed >= process_exit_grace
+            {
+                return Err(String::from(
+                    "Wallpaper Engine exited before its control window became ready",
+                ));
+            }
+        }
+
+        if elapsed >= timeout {
+            return if state.ipc_ready() {
+                Ok(())
+            } else {
+                Err(String::from(
+                    "Wallpaper Engine did not finish initializing its control window in time",
+                ))
+            };
+        }
+
+        let step = poll_interval.min(timeout.saturating_sub(elapsed));
+        sleep(step);
+        elapsed += step;
+    }
+}
+
+fn probe_we_readiness() -> WeReadiness {
+    WeReadiness {
+        process_running: is_we_process_running(),
+        event_window: has_window_class(w!("WPEEventWindow")),
+        tray_window: has_window_class(w!("WPETrayWindow")),
+        dx_init_window: has_window_class(w!("WPEDesktopDXInitWindow")),
+    }
+}
+
+fn has_window_class(class_name: PCWSTR) -> bool {
+    unsafe { FindWindowW(class_name, PCWSTR::null()) }.is_ok_and(|hwnd| !hwnd.is_invalid())
+}
+
+fn is_we_process_running() -> bool {
     let Ok(snapshot) = (unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) }) else {
         return false;
     };
@@ -231,37 +352,28 @@ pub(super) fn is_we_running() -> bool {
     found
 }
 
-fn wait_for_we_startup(timeout: Duration) {
-    let start = Instant::now();
-    while start.elapsed() < timeout {
-        if is_we_running() {
-            // Give Wallpaper Engine's IPC window a short window to finish binding.
-            std::thread::sleep(Duration::from_millis(1100));
-            return;
-        }
-        std::thread::sleep(Duration::from_millis(50));
-    }
-}
-
-fn spawn_detached(exe: &Path, args: &[&str]) -> Result<(), String> {
-    Command::new(exe)
-        .args(args)
+fn build_we_command(exe: &Path, args: &[&str]) -> Command {
+    let mut cmd = Command::new(exe);
+    cmd.args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
-        .creation_flags(CREATE_NO_WINDOW)
+        .creation_flags(CREATE_NO_WINDOW);
+    if let Some(dir) = exe.parent() {
+        cmd.current_dir(dir);
+    }
+    cmd
+}
+
+fn spawn_detached(exe: &Path, args: &[&str]) -> Result<(), String> {
+    build_we_command(exe, args)
         .spawn()
         .map(|_| ())
         .map_err(|err| format!("spawn {} failed: {err}", exe.display()))
 }
 
 fn run_control(exe: &Path, args: &[&str]) -> Result<(), String> {
-    let mut child = Command::new(exe)
-        .args(args)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .creation_flags(CREATE_NO_WINDOW)
+    let mut child = build_we_command(exe, args)
         .spawn()
         .map_err(|err| format!("spawn {} failed: {err}", exe.display()))?;
 

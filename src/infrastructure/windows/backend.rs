@@ -983,11 +983,7 @@ fn apply_we_wallpaper(
             message: String::from("wall.apply for type 'we' requires a non-empty we_id"),
         });
     }
-    let project_dir = we_id_to_dir
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .get(we_id)
-        .cloned();
+    let project_dir = resolve_we_project_dir(config, we_id, we_id_to_dir);
     let Some(project_dir) = project_dir else {
         return Err(wall_proto::ErrorInfo {
             code: -32602,
@@ -995,6 +991,9 @@ fn apply_we_wallpaper(
         });
     };
     let project_dir = project_dir.as_path();
+    if !we_controller.is_available() {
+        we_controller.set_exe(discover_we(config).exe);
+    }
     // Settings placement/background updates re-invoke wall.apply with no_transition=true;
     // Wallpaper Engine manages its own scaling internally, so avoid redundantly reloading it.
     if params.get("no_transition").and_then(Value::as_bool) == Some(true)
@@ -1082,11 +1081,42 @@ fn apply_we_wallpaper(
     }
 }
 
+fn resolve_we_project_dir(
+    config: &Value,
+    we_id: &str,
+    we_id_to_dir: &Arc<Mutex<HashMap<String, PathBuf>>>,
+) -> Option<PathBuf> {
+    if let Some(dir) = we_id_to_dir
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .get(we_id)
+        .cloned()
+        && dir.join("project.json").is_file()
+    {
+        return Some(dir);
+    }
+    if we_id.is_empty() || !we_id.chars().all(|c| c.is_ascii_digit()) {
+        return None;
+    }
+    let we_env = discover_we(config);
+    for root in we_env.workshop_dirs {
+        let candidate = root.join(we_id);
+        if candidate.join("project.json").is_file() {
+            we_id_to_dir
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .insert(we_id.to_string(), candidate.clone());
+            return Some(candidate);
+        }
+    }
+    None
+}
+
 fn restore_saved_we_properties(
     we_id: &str,
     project_dir: &Path,
     store: &Arc<Mutex<LibraryStore>>,
-    we_controller: &WeController,
+    we_controller: &mut WeController,
 ) {
     let saved = {
         let guard = store.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -1117,12 +1147,8 @@ fn handle_we_properties(
             message: String::from("wall.we_properties requires we_id"),
         });
     }
-    let project_dir = we_id_to_dir
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .get(we_id)
-        .cloned();
-    let Some(project_dir) = project_dir else {
+    let config = read_config_json();
+    let Some(project_dir) = resolve_we_project_dir(&config, we_id, we_id_to_dir) else {
         return Err(wall_proto::ErrorInfo {
             code: -32602,
             message: format!("unknown Wallpaper Engine workshop id: {we_id}"),
@@ -1146,7 +1172,7 @@ fn handle_set_we_property(
     params: &Value,
     cache_dir: &Path,
     store: &Arc<Mutex<LibraryStore>>,
-    we_controller: &WeController,
+    we_controller: &mut WeController,
     we_id_to_dir: &Arc<Mutex<HashMap<String, PathBuf>>>,
     current: &CurrentWallpaper,
 ) -> Result<Value, wall_proto::ErrorInfo> {
@@ -1157,12 +1183,8 @@ fn handle_set_we_property(
             message: String::from("wall.set_we_property requires we_id"),
         });
     }
-    let project_dir = we_id_to_dir
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .get(we_id)
-        .cloned();
-    let Some(project_dir) = project_dir else {
+    let config = read_config_json();
+    let Some(project_dir) = resolve_we_project_dir(&config, we_id, we_id_to_dir) else {
         return Err(wall_proto::ErrorInfo {
             code: -32602,
             message: format!("unknown Wallpaper Engine workshop id: {we_id}"),
@@ -1214,14 +1236,13 @@ fn handle_reload_we(
     if current.kind != wall_proto::kind::WE || current.we_id.is_empty() {
         return;
     }
-    let project_dir = we_id_to_dir
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .get(&current.we_id)
-        .cloned();
-    let Some(project_dir) = project_dir else {
+    let config = read_config_json();
+    let Some(project_dir) = resolve_we_project_dir(&config, &current.we_id, we_id_to_dir) else {
         return;
     };
+    if !we_controller.is_available() {
+        we_controller.set_exe(discover_we(&config).exe);
+    }
     let project_json = project_dir.join("project.json");
     let monitors = enumerate_monitors();
     if let Err(err) = we_controller.open_wallpaper(&project_json, monitors.len(), None) {
@@ -1562,14 +1583,45 @@ fn config_watcher_loop(
     let mut last_excluded = skwd_config::excluded_folders(&initial);
     let mut last_steam = steam_config_fingerprint(&initial);
     let mut last_fill_spec = read_static_fill_spec(&initial, &Value::Null);
+    let initial_we = discover_we(&initial);
+    let mut last_we_exe = initial_we.exe;
+    let mut last_we_workshop_dirs = initial_we.workshop_dirs;
+    let mut last_steam_running = is_steam_running();
+    let mut poll_tick = 0u32;
 
     loop {
         std::thread::sleep(Duration::from_millis(300));
         if wake_tx.is_closed() {
             break;
         }
+        poll_tick = poll_tick.wrapping_add(1);
         let stamp = file_stamp(&path);
         if stamp == last_stamp {
+            if last_steam.0 && poll_tick.is_multiple_of(7) {
+                let steam_running = is_steam_running();
+                let should_probe_we = (steam_running && !last_steam_running)
+                    || last_we_exe.is_none()
+                    || last_we_workshop_dirs.is_empty();
+                last_steam_running = steam_running;
+                if should_probe_we {
+                    let current = read_config_json();
+                    let we_env = discover_we(&current);
+                    if we_env.exe != last_we_exe || we_env.workshop_dirs != last_we_workshop_dirs {
+                        last_we_exe = we_env.exe;
+                        last_we_workshop_dirs.clone_from(&we_env.workshop_dirs);
+                        if let Some(watcher) = fs_watcher {
+                            watcher.set_roots(watched_roots(&current, &we_env.workshop_dirs));
+                        }
+                        info!("windows detected updated Steam / Wallpaper Engine paths");
+                        let event = wall_proto::ev::ConfigChanged { library_changed: true };
+                        send_event(
+                            wake_tx,
+                            wall_proto::ev::CONFIG_CHANGED,
+                            serde_json::to_value(event).unwrap_or(json!({})),
+                        );
+                    }
+                }
+            }
             continue;
         }
         last_stamp = stamp;
@@ -1594,9 +1646,13 @@ fn config_watcher_loop(
         let steam = steam_config_fingerprint(&current);
         let library_changed =
             folders != last_folders || excluded != last_excluded || steam != last_steam;
-        if library_changed && let Some(watcher) = fs_watcher {
+        if library_changed {
             let we_env = discover_we(&current);
-            watcher.set_roots(watched_roots(&current, &we_env.workshop_dirs));
+            last_we_exe = we_env.exe;
+            last_we_workshop_dirs.clone_from(&we_env.workshop_dirs);
+            if let Some(watcher) = fs_watcher {
+                watcher.set_roots(watched_roots(&current, &we_env.workshop_dirs));
+            }
         }
         last_folders = folders;
         last_excluded = excluded;
@@ -1739,15 +1795,17 @@ fn restore_wallpaper_on_startup(
             }
         }
         wall_proto::kind::WE => {
-            if last.we_id.is_empty() || !we_controller.is_available() {
+            if last.we_id.is_empty() {
                 return;
             }
-            let project_dir = we_id_to_dir
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .get(&last.we_id)
-                .cloned();
-            let Some(project_dir) = project_dir else {
+            if !we_controller.is_available() {
+                we_controller.set_exe(discover_we(&config).exe);
+            }
+            if !we_controller.is_available() {
+                return;
+            }
+            let Some(project_dir) = resolve_we_project_dir(&config, &last.we_id, we_id_to_dir)
+            else {
                 return;
             };
             let project_json = project_dir.join("project.json");
