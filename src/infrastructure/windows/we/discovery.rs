@@ -25,12 +25,6 @@ pub(in crate::infrastructure::windows) struct WeEnvironment {
     pub workshop_dirs: Vec<PathBuf>,
 }
 
-impl WeEnvironment {
-    pub(in crate::infrastructure::windows) fn is_available(&self) -> bool {
-        self.exe.as_ref().is_some_and(|p| p.is_file())
-    }
-}
-
 pub(in crate::infrastructure::windows) fn discover_we(config: &Value) -> WeEnvironment {
     let mut steam_roots = Vec::new();
     let mut seen_roots = HashSet::new();

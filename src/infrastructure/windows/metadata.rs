@@ -33,6 +33,8 @@ pub(super) struct LibraryStore {
     pub last_applied: HashMap<String, i64>,
     #[serde(default)]
     pub analysis: HashMap<String, CachedAnalysis>,
+    #[serde(default)]
+    pub we_properties: HashMap<String, HashMap<String, serde_json::Value>>,
 }
 
 impl LibraryStore {
@@ -95,5 +97,30 @@ impl LibraryStore {
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| d.as_secs() as i64);
         self.last_applied.insert(key.to_string(), now);
+    }
+
+    pub(super) fn set_we_property(
+        &mut self,
+        we_id: &str,
+        name: &str,
+        value: serde_json::Value,
+    ) {
+        if value.is_null() {
+            if let Some(map) = self.we_properties.get_mut(we_id) {
+                map.remove(name);
+                if map.is_empty() {
+                    self.we_properties.remove(we_id);
+                }
+            }
+            return;
+        }
+        self.we_properties
+            .entry(we_id.to_string())
+            .or_default()
+            .insert(name.to_string(), value);
+    }
+
+    pub(super) fn reset_we_properties(&mut self, we_id: &str) {
+        self.we_properties.remove(we_id);
     }
 }
