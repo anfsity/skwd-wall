@@ -1,11 +1,14 @@
 use std::path::{Path, PathBuf};
 
+use windows::Win32::Foundation::{BOOL, LPARAM, RECT};
+use windows::Win32::Graphics::Gdi::{EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITORINFOEXW};
 use windows::Win32::System::Com::{
     CLSCTX_ALL, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx, CoUninitialize,
 };
 use windows::Win32::UI::Shell::{
     DESKTOP_WALLPAPER_POSITION, DWPOS_CENTER, DWPOS_FILL, DWPOS_FIT, DWPOS_SPAN, DWPOS_STRETCH,
-    DWPOS_TILE, DesktopWallpaper, IDesktopWallpaper,
+    DWPOS_TILE, DesktopWallpaper, FO_DELETE, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_NOERRORUI,
+    FOF_SILENT, IDesktopWallpaper, SHFILEOPSTRUCTW, SHFileOperationW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     GetSystemMetrics, SM_CXSCREEN, SM_CYSCREEN, SPI_SETDESKWALLPAPER, SPIF_SENDCHANGE,
@@ -16,6 +19,94 @@ use windows::core::{HSTRING, PCWSTR};
 use super::thumbnails::stable_hash;
 
 const NATIVE_EXTENSIONS: &[&str] = &["jpg", "jpeg", "png", "bmp", "dib"];
+
+#[derive(Debug, Clone)]
+pub(super) struct MonitorDesc {
+    pub name: String,
+    pub label: String,
+    pub width: i32,
+    pub height: i32,
+}
+
+pub(super) fn enumerate_monitors() -> Vec<MonitorDesc> {
+    unsafe extern "system" fn callback(
+        hmon: HMONITOR,
+        _hdc: HDC,
+        _rect: *mut RECT,
+        data: LPARAM,
+    ) -> BOOL {
+        let list = unsafe { &mut *(data.0 as *mut Vec<MonitorDesc>) };
+        let mut info = MONITORINFOEXW::default();
+        info.monitorInfo.cbSize = size_of::<MONITORINFOEXW>() as u32;
+        if unsafe { GetMonitorInfoW(hmon, (&raw mut info.monitorInfo).cast()) }.as_bool() {
+            let rc = info.monitorInfo.rcMonitor;
+            let width = (rc.right - rc.left).max(1);
+            let height = (rc.bottom - rc.top).max(1);
+            let len = info.szDevice.iter().position(|&c| c == 0).unwrap_or(info.szDevice.len());
+            let raw_name = String::from_utf16_lossy(&info.szDevice[..len]);
+            let clean = raw_name.trim_start_matches(r"\\.\").to_string();
+            let name = if clean.is_empty() {
+                format!("DISPLAY{}", list.len() + 1)
+            } else {
+                clean
+            };
+            let primary = (info.monitorInfo.dwFlags & 1) != 0;
+            let label = if primary {
+                format!("{name} (Primary)")
+            } else {
+                name.clone()
+            };
+            list.push(MonitorDesc { name, label, width, height });
+        }
+        BOOL(1)
+    }
+
+    let mut monitors: Vec<MonitorDesc> = Vec::new();
+    let _ = unsafe {
+        EnumDisplayMonitors(
+            HDC::default(),
+            None,
+            Some(callback),
+            LPARAM((&raw mut monitors) as isize),
+        )
+    };
+    if monitors.is_empty() {
+        let (width, height) = primary_monitor_size();
+        monitors.push(MonitorDesc {
+            name: String::from("DISPLAY1"),
+            label: String::from("Windows Desktop"),
+            width,
+            height,
+        });
+    }
+    monitors
+}
+
+pub(super) fn move_to_recycle_bin(path: &Path) -> Result<(), String> {
+    use std::os::windows::ffi::OsStrExt;
+
+    if !path.exists() {
+        return Ok(());
+    }
+    let canonical = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    let cleaned = strip_verbatim_prefix(&canonical);
+    let mut double_null: Vec<u16> = cleaned.as_os_str().encode_wide().collect();
+    double_null.push(0);
+    double_null.push(0);
+
+    let mut op = SHFILEOPSTRUCTW {
+        wFunc: FO_DELETE,
+        pFrom: PCWSTR(double_null.as_ptr()),
+        fFlags: (FOF_ALLOWUNDO.0 | FOF_NOCONFIRMATION.0 | FOF_NOERRORUI.0 | FOF_SILENT.0) as u16,
+        ..Default::default()
+    };
+    let code = unsafe { SHFileOperationW(&raw mut op) };
+    if code == 0 && !op.fAnyOperationsAborted.as_bool() {
+        Ok(())
+    } else {
+        Err(format!("SHFileOperationW delete failed (code {code})"))
+    }
+}
 
 pub(super) fn primary_monitor_size() -> (i32, i32) {
     let width = unsafe { GetSystemMetrics(SM_CXSCREEN) };

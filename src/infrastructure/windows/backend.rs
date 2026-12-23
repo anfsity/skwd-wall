@@ -12,10 +12,11 @@ use serde_json::{Value, json};
 use crate::infrastructure::ipc::IpcMsg;
 use crate::infrastructure::runtime::Wake;
 
-use super::apply::{apply_static_wallpaper, primary_monitor_size};
+use super::apply::{apply_static_wallpaper, enumerate_monitors, move_to_recycle_bin};
 use super::metadata::{CachedAnalysis, LibraryStore};
 use super::scanner::{PendingThumb, read_config_json, scan_library};
 use super::thumbnails::generate_thumbnail_and_analysis;
+use super::watcher::LibraryWatcher;
 
 const THUMB_WORKERS: usize = 4;
 
@@ -82,11 +83,18 @@ fn backend_loop(cmd_rx: &Receiver<RpcCommand>, wake_tx: &UnboundedSender<Wake>) 
     };
     let mut path_to_key: HashMap<String, String> = HashMap::new();
     let mut theme_preview_cache: HashMap<String, Value> = HashMap::new();
+    let initial_roots: Vec<PathBuf> = skwd_config::library_folders(&config)
+        .into_iter()
+        .filter(|path| !path.trim().is_empty())
+        .map(PathBuf::from)
+        .collect();
+    let fs_watcher = LibraryWatcher::start(initial_roots, wake_tx.clone());
 
     let watch_wake = wake_tx.clone();
+    let watch_fs = fs_watcher.clone();
     std::thread::Builder::new()
         .name("win-config-watch".into())
-        .spawn(move || config_watcher_loop(&watch_wake))
+        .spawn(move || config_watcher_loop(&watch_wake, watch_fs.as_ref()))
         .expect("spawn windows config watcher");
 
     let thumb_rx = Arc::new(Mutex::new(thumb_rx));
@@ -106,7 +114,13 @@ fn backend_loop(cmd_rx: &Receiver<RpcCommand>, wake_tx: &UnboundedSender<Wake>) 
     while let Ok(cmd) = cmd_rx.recv() {
         if cmd.method == "__bootstrap__" {
             let _ = wake_tx.unbounded_send(Wake::Ipc(IpcMsg::Connected { list_id: cmd.id }));
-            let list_result = handle_wall_list(&cache_dir, &store, &thumb_tx, &mut path_to_key);
+            let list_result = handle_wall_list(
+                &cache_dir,
+                &store,
+                &thumb_tx,
+                &mut path_to_key,
+                fs_watcher.as_ref(),
+            );
             send_ok(wake_tx, cmd.id, list_result);
             continue;
         }
@@ -118,6 +132,7 @@ fn backend_loop(cmd_rx: &Receiver<RpcCommand>, wake_tx: &UnboundedSender<Wake>) 
             &cache_dir,
             &store,
             &thumb_tx,
+            fs_watcher.as_ref(),
             &mut path_to_key,
             &mut theme_preview_cache,
             &mut current,
@@ -137,15 +152,21 @@ fn dispatch_rpc(
     cache_dir: &Path,
     store: &Arc<Mutex<LibraryStore>>,
     thumb_tx: &Sender<PendingThumb>,
+    fs_watcher: Option<&LibraryWatcher>,
     path_to_key: &mut HashMap<String, String>,
     theme_preview_cache: &mut HashMap<String, Value>,
     current: &mut CurrentWallpaper,
     wake_tx: &UnboundedSender<Wake>,
 ) -> Result<Value, wall_proto::ErrorInfo> {
     match method {
-        wall_proto::rpc::WALL_LIST => Ok(handle_wall_list(cache_dir, store, thumb_tx, path_to_key)),
+        wall_proto::rpc::WALL_LIST => {
+            Ok(handle_wall_list(cache_dir, store, thumb_tx, path_to_key, fs_watcher))
+        }
         wall_proto::rpc::WALL_APPLY => {
             handle_wall_apply(params, request_id, cache_dir, store, path_to_key, current, wake_tx)
+        }
+        wall_proto::rpc::WALL_REMOVE => {
+            handle_wall_remove(params, cache_dir, store, path_to_key, wake_tx)
         }
         wall_proto::rpc::WALL_SET_FAVOURITE => {
             if let Some(key) = params.get("key").and_then(Value::as_str) {
@@ -194,13 +215,16 @@ fn dispatch_rpc(
                 }
                 guard.save(cache_dir);
             }
-            let _ = handle_wall_list(cache_dir, store, thumb_tx, path_to_key);
+            let _ = handle_wall_list(cache_dir, store, thumb_tx, path_to_key, fs_watcher);
             Ok(json!({ "scheduled": true }))
         }
         wall_proto::rpc::WALL_OUTPUTS => Ok(outputs_response(current)),
-        wall_proto::rpc::WALL_MONITORS => Ok(json!({ "monitors": ["DISPLAY1"] })),
+        wall_proto::rpc::WALL_MONITORS => {
+            let names: Vec<String> = enumerate_monitors().into_iter().map(|m| m.name).collect();
+            Ok(json!({ "monitors": names }))
+        }
         wall_proto::rpc::DIAG => Ok(json!({})),
-        wall_proto::rpc::STATUS => Ok(status_response()),
+        wall_proto::rpc::STATUS => Ok(status_response(fs_watcher.is_some())),
         wall_proto::rpc::EFFECTS_LIST => Ok(json!({ "effects": [] })),
         wall_proto::rpc::WALL_ACTIVITIES => {
             Ok(json!({ "supported": false, "current": "", "activities": [] }))
@@ -236,12 +260,16 @@ fn handle_wall_list(
     store: &Arc<Mutex<LibraryStore>>,
     thumb_tx: &Sender<PendingThumb>,
     path_to_key: &mut HashMap<String, String>,
+    fs_watcher: Option<&LibraryWatcher>,
 ) -> Value {
     let config = read_config_json();
     let scan = {
         let guard = store.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         scan_library(&config, cache_dir, &guard)
     };
+    if let Some(watcher) = fs_watcher {
+        watcher.set_roots(scan.roots.clone());
+    }
     path_to_key.clear();
     for item in &scan.items {
         if let (Some(path), Some(key)) = (&item.path, &item.key) {
@@ -258,6 +286,54 @@ fn handle_wall_list(
         let _ = thumb_tx.send(pending);
     }
     json!({ "wallpapers": scan.items })
+}
+
+fn handle_wall_remove(
+    params: &Value,
+    cache_dir: &Path,
+    store: &Arc<Mutex<LibraryStore>>,
+    path_to_key: &mut HashMap<String, String>,
+    wake_tx: &UnboundedSender<Wake>,
+) -> Result<Value, wall_proto::ErrorInfo> {
+    let parsed: wall_proto::WallRemoveParams =
+        serde_json::from_value(params.clone()).unwrap_or_default();
+    let Some(path_str) = parsed.path.filter(|p| !p.is_empty()) else {
+        return Err(wall_proto::ErrorInfo {
+            code: -32602,
+            message: String::from("wall.remove requires a local file path on Windows"),
+        });
+    };
+    let path = Path::new(&path_str);
+    move_to_recycle_bin(path)
+        .map_err(|message| wall_proto::ErrorInfo { code: -32000, message })?;
+
+    let key = path_to_key.remove(&path_str).unwrap_or_else(|| {
+        let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        format!("static:{name}")
+    });
+    {
+        let mut guard = store.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        guard.favourites.remove(&key);
+        guard.hidden.remove(&key);
+        guard.tags.remove(&key);
+        if let Some(entry) = guard.analysis.remove(&key)
+            && !entry.thumb.is_empty()
+        {
+            let _ = std::fs::remove_file(&entry.thumb);
+        }
+        guard.save(cache_dir);
+    }
+    info!("windows wallpaper moved to recycle bin: {path_str}");
+    send_event(
+        wake_tx,
+        wall_proto::ev::REMOVED,
+        serde_json::to_value(wall_proto::ev::Removed { key: key.clone() }).unwrap_or(json!({})),
+    );
+    Ok(serde_json::to_value(wall_proto::WallRemoveResult {
+        removed: key,
+        unsubscribed: false,
+    })
+    .unwrap_or(json!({})))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -382,35 +458,54 @@ fn handle_wall_apply(
 }
 
 fn outputs_response(current: &CurrentWallpaper) -> Value {
-    let (width, height) = primary_monitor_size();
-    let output = wall_proto::OutputStatus {
-        name: String::from("DISPLAY1"),
-        monitor: String::from("Windows Desktop"),
-        target: String::from("DISPLAY1"),
-        connected: true,
-        width,
-        height,
-        logical_width: width,
-        logical_height: height,
-        current: current.name.clone(),
-        kind: if current.path.is_empty() {
-            String::new()
-        } else {
-            wall_proto::kind::STATIC.to_string()
-        },
-        path: current.path.clone(),
-        we_id: String::new(),
-        mute: true,
-        volume: 0,
-        fill: current.fill.clone(),
-        audio_shared: false,
-        paused: false,
-        manual_paused: false,
-    };
-    json!({ "outputs": [output] })
+    let outputs: Vec<wall_proto::OutputStatus> = enumerate_monitors()
+        .into_iter()
+        .map(|mon| wall_proto::OutputStatus {
+            name: mon.name.clone(),
+            monitor: mon.label,
+            target: mon.name,
+            connected: true,
+            width: mon.width,
+            height: mon.height,
+            logical_width: mon.width,
+            logical_height: mon.height,
+            current: current.name.clone(),
+            kind: if current.path.is_empty() {
+                String::new()
+            } else {
+                wall_proto::kind::STATIC.to_string()
+            },
+            path: current.path.clone(),
+            we_id: String::new(),
+            mute: true,
+            volume: 0,
+            fill: current.fill.clone(),
+            audio_shared: false,
+            paused: false,
+            manual_paused: false,
+        })
+        .collect();
+    json!({ "outputs": outputs })
 }
 
-fn status_response() -> Value {
+fn status_response(watching: bool) -> Value {
+    let config = read_config_json();
+    let roots: Vec<wall_proto::LibraryWatchRootStatus> = skwd_config::library_folders(&config)
+        .into_iter()
+        .map(|path| wall_proto::LibraryWatchRootStatus {
+            path,
+            mode: if watching { String::from("native") } else { String::from("disabled") },
+            ..wall_proto::LibraryWatchRootStatus::default()
+        })
+        .collect();
+    let library_watch = wall_proto::LibraryWatchStatus {
+        ok: watching,
+        degraded: false,
+        mode: if watching { String::from("native") } else { String::from("disabled") },
+        detail: String::new(),
+        roots,
+        ..wall_proto::LibraryWatchStatus::default()
+    };
     json!({
         "version": env!("CARGO_PKG_VERSION"),
         "protocol": {
@@ -420,7 +515,7 @@ fn status_response() -> Value {
         "capabilities": [],
         "steam_helper_available": false,
         "steam_client_available": false,
-        "library_watch": Value::Null,
+        "library_watch": library_watch,
     })
 }
 
@@ -560,7 +655,7 @@ fn compute_theme_preview(path: &Path, dark: bool) -> Option<Value> {
     }))
 }
 
-fn config_watcher_loop(wake_tx: &UnboundedSender<Wake>) {
+fn config_watcher_loop(wake_tx: &UnboundedSender<Wake>, fs_watcher: Option<&LibraryWatcher>) {
     let path = skwd_config::config_path();
     let mut last_stamp = file_stamp(&path);
     let initial = read_config_json();
@@ -581,6 +676,9 @@ fn config_watcher_loop(wake_tx: &UnboundedSender<Wake>) {
         let folders = skwd_config::library_folders(&current);
         let excluded = skwd_config::excluded_folders(&current);
         let library_changed = folders != last_folders || excluded != last_excluded;
+        if library_changed && let Some(watcher) = fs_watcher {
+            watcher.set_roots(folders.iter().map(PathBuf::from).collect());
+        }
         last_folders = folders;
         last_excluded = excluded;
         info!("windows config changed (library_changed={library_changed})");
