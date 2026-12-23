@@ -8,6 +8,9 @@ use windows::Win32::Graphics::Gdi::{
     RDW_ERASE, RDW_INVALIDATE, RDW_UPDATENOW, RedrawWindow, ScreenToClient,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::UI::HiDpi::{
+    DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetThreadDpiAwarenessContext,
+};
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, EnumWindows, FindWindowExW,
     FindWindowW, GWL_STYLE, GetClassNameW, GetDesktopWindow, GetForegroundWindow, GetShellWindow,
@@ -326,6 +329,7 @@ pub(super) fn query_desktop_bounds() -> DesktopBounds {
         BOOL(1)
     }
 
+    let prev_dpi = unsafe { SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
     let vx = unsafe { GetSystemMetrics(SM_XVIRTUALSCREEN) };
     let vy = unsafe { GetSystemMetrics(SM_YVIRTUALSCREEN) };
     let mut width = unsafe { GetSystemMetrics(SM_CXVIRTUALSCREEN) };
@@ -344,6 +348,11 @@ pub(super) fn query_desktop_bounds() -> DesktopBounds {
             LPARAM((&raw mut ctx) as isize),
         )
     };
+    if !prev_dpi.0.is_null() {
+        unsafe {
+            let _ = SetThreadDpiAwarenessContext(prev_dpi);
+        }
+    }
     if ctx.monitors.is_empty() {
         ctx.monitors.push(MonitorRect {
             name: String::from("DISPLAY1"),

@@ -13,7 +13,8 @@ use crate::infrastructure::ipc::IpcMsg;
 use crate::infrastructure::runtime::Wake;
 
 use super::apply::{
-    apply_static_wallpaper, current_desktop_wallpaper, enumerate_monitors, move_to_recycle_bin,
+    StaticFillSpec, apply_static_wallpaper, current_desktop_wallpaper, enumerate_monitors,
+    move_to_recycle_bin,
 };
 use super::metadata::{CachedAnalysis, LibraryStore};
 use super::scanner::{PendingThumb, read_config_json, scan_library};
@@ -41,6 +42,7 @@ struct CurrentWallpaper {
     name: String,
     we_id: String,
     fill: String,
+    applied_static_spec: Option<StaticFillSpec>,
 }
 
 #[derive(Clone)]
@@ -55,9 +57,10 @@ impl WindowsBackend {
         let next_id = Arc::new(AtomicU64::new(2));
 
         let initial_cmd_tx = cmd_tx.clone();
+        let watcher_cmd_tx = cmd_tx.clone();
         std::thread::Builder::new()
             .name("win-backend".into())
-            .spawn(move || backend_loop(&cmd_rx, &wake_tx))
+            .spawn(move || backend_loop(&cmd_rx, &watcher_cmd_tx, &wake_tx))
             .expect("spawn windows backend thread");
 
         let _ = initial_cmd_tx.send(RpcCommand {
@@ -82,7 +85,11 @@ impl WindowsBackend {
     }
 }
 
-fn backend_loop(cmd_rx: &Receiver<RpcCommand>, wake_tx: &UnboundedSender<Wake>) {
+fn backend_loop(
+    cmd_rx: &Receiver<RpcCommand>,
+    cmd_tx: &Sender<RpcCommand>,
+    wake_tx: &UnboundedSender<Wake>,
+) {
     let config = read_config_json();
     let cache_dir = PathBuf::from(skwd_config::cache_dir_of(&config));
     let store = Arc::new(Mutex::new(LibraryStore::load(&cache_dir)));
@@ -101,9 +108,12 @@ fn backend_loop(cmd_rx: &Receiver<RpcCommand>, wake_tx: &UnboundedSender<Wake>) 
     let watch_wake = wake_tx.clone();
     let watch_fs = fs_watcher.clone();
     let watch_video = video_player.clone();
+    let watch_cmd_tx = cmd_tx.clone();
     std::thread::Builder::new()
         .name("win-config-watch".into())
-        .spawn(move || config_watcher_loop(&watch_wake, watch_fs.as_ref(), &watch_video))
+        .spawn(move || {
+            config_watcher_loop(&watch_wake, watch_fs.as_ref(), &watch_video, &watch_cmd_tx);
+        })
         .expect("spawn windows config watcher");
 
     let thumb_rx = Arc::new(Mutex::new(thumb_rx));
@@ -135,6 +145,10 @@ fn backend_loop(cmd_rx: &Receiver<RpcCommand>, wake_tx: &UnboundedSender<Wake>) 
                 fs_watcher.as_ref(),
             );
             send_ok(wake_tx, cmd.id, list_result);
+            continue;
+        }
+        if cmd.method == "__refresh_static_fill__" {
+            refresh_static_wallpaper_fill(&cache_dir, &mut current);
             continue;
         }
 
@@ -486,6 +500,9 @@ fn handle_wall_remove(
         current.path.clear();
         current.name.clear();
         current.we_id.clear();
+        current.applied_static_spec = None;
+    } else if current.kind == wall_proto::kind::STATIC && same_file_path(&current.path, &path_str) {
+        current.applied_static_spec = None;
     }
 
     let path = Path::new(&path_str);
@@ -551,7 +568,7 @@ fn handle_wall_apply(
     }
 
     let config = read_config_json();
-    let fill_mode = resolve_fill_mode(&config, params);
+    let fill_spec = read_static_fill_spec(&config, params);
     let apply_token = params
         .get("apply_token")
         .and_then(Value::as_str)
@@ -562,7 +579,7 @@ fn handle_wall_apply(
             params,
             request_id,
             &config,
-            fill_mode,
+            fill_spec.global_mode,
             apply_token,
             cache_dir,
             store,
@@ -582,13 +599,10 @@ fn handle_wall_apply(
         });
     }
 
-    let fill_color =
-        skwd_config::str_at(&config, skwd_config::keys::display::FILL_COLOR, "#000000");
     let source_path = Path::new(path_str);
 
     if kind == wall_proto::kind::VIDEO {
         we_controller.close_wallpaper();
-        let fill_modes = read_fill_modes(&config);
         let mute = params
             .get("mute")
             .and_then(Value::as_bool)
@@ -601,17 +615,19 @@ fn handle_wall_apply(
 
         match video_player.play(
             source_path.to_path_buf(),
-            fill_mode.clone(),
-            fill_modes,
-            &fill_color,
+            fill_spec.global_mode.clone(),
+            fill_spec.fill_modes.clone(),
+            &fill_spec.global_color,
             mute,
             volume,
             policy,
         ) {
             Ok(()) => {
                 info!(
-                    "windows video wallpaper applied: {} (fill={fill_mode}, mute={mute}, vol={volume})",
-                    source_path.display()
+                    "windows video wallpaper applied: {} (fill={}, overrides={:?}, mute={mute}, vol={volume})",
+                    source_path.display(),
+                    fill_spec.global_mode,
+                    fill_spec.fill_modes
                 );
                 let name = source_path
                     .file_name()
@@ -633,7 +649,8 @@ fn handle_wall_apply(
                 current.path = path_str.to_string();
                 current.name.clone_from(&name);
                 current.we_id.clear();
-                current.fill = fill_mode;
+                current.fill = fill_spec.global_mode;
+                current.applied_static_spec = None;
 
                 emit_apply_success(
                     wake_tx,
@@ -656,25 +673,48 @@ fn handle_wall_apply(
             }
         }
     } else {
+        let name = source_path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let key = params
+            .get("key")
+            .and_then(Value::as_str)
+            .map(str::to_string)
+            .or_else(|| path_to_key.get(path_str).cloned())
+            .unwrap_or_else(|| format!("static:{name}"));
+
+        // Deduplicate back-to-back per-monitor re-apply calls with the exact same static spec.
+        if current.kind == wall_proto::kind::STATIC
+            && same_file_path(&current.path, path_str)
+            && current.applied_static_spec.as_ref() == Some(&fill_spec)
+        {
+            emit_apply_success(
+                wake_tx,
+                request_id,
+                key,
+                wall_proto::kind::STATIC,
+                path_str,
+                None,
+                name,
+                None,
+                None,
+                apply_token,
+            );
+            return Ok(json!({ "ok": true }));
+        }
+
         // Tear down any active video or Wallpaper Engine host first so static wallpaper shows through.
         video_player.stop();
         we_controller.close_wallpaper();
-        match apply_static_wallpaper(source_path, &fill_mode, &fill_color, cache_dir) {
+        match apply_static_wallpaper(source_path, &fill_spec, cache_dir) {
             Ok(applied_path) => {
                 info!(
-                    "windows wallpaper applied: {} (fill={fill_mode})",
-                    applied_path.display()
+                    "windows wallpaper applied: {} (fill={}, overrides={:?})",
+                    applied_path.display(),
+                    fill_spec.global_mode,
+                    fill_spec.fill_modes
                 );
-                let name = source_path
-                    .file_name()
-                    .map(|n| n.to_string_lossy().into_owned())
-                    .unwrap_or_default();
-                let key = params
-                    .get("key")
-                    .and_then(Value::as_str)
-                    .map(str::to_string)
-                    .or_else(|| path_to_key.get(path_str).cloned())
-                    .unwrap_or_else(|| format!("static:{name}"));
                 {
                     let mut guard =
                         store.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -685,7 +725,8 @@ fn handle_wall_apply(
                 current.path = path_str.to_string();
                 current.name.clone_from(&name);
                 current.we_id.clear();
-                current.fill = fill_mode;
+                current.fill.clone_from(&fill_spec.global_mode);
+                current.applied_static_spec = Some(fill_spec);
 
                 emit_apply_success(
                     wake_tx,
@@ -738,6 +779,16 @@ fn apply_we_wallpaper(
             message: format!("unknown Wallpaper Engine workshop id: {we_id}"),
         });
     };
+    // Settings placement/background updates re-invoke wall.apply with no_transition=true;
+    // Wallpaper Engine manages its own scaling internally, so avoid redundantly reloading it.
+    if params.get("no_transition").and_then(Value::as_bool) == Some(true)
+        && current.kind == wall_proto::kind::WE
+        && current.we_id == we_id
+        && we_controller.is_active()
+    {
+        return Ok(json!({ "ok": true }));
+    }
+
     let project_json = project_dir.join("project.json");
     let monitors = enumerate_monitors();
     let explicit_monitor = params
@@ -784,6 +835,7 @@ fn apply_we_wallpaper(
             current.name.clone_from(&title);
             current.we_id = we_id.to_string();
             current.fill = fill_mode;
+            current.applied_static_spec = None;
 
             emit_apply_success(
                 wake_tx,
@@ -1015,6 +1067,7 @@ fn outputs_response(
     we_controller: &WeController,
 ) -> Value {
     let config = read_config_json();
+    let global_fill = skwd_config::str_at(&config, skwd_config::keys::display::FILL_MODE, "fill");
     let fill_modes = read_fill_modes(&config);
     let snap = video_player.snapshot();
     let is_video = snap.active && current.kind == wall_proto::kind::VIDEO;
@@ -1029,7 +1082,7 @@ fn outputs_response(
                 .get(&mon.name)
                 .filter(|v| !v.is_empty())
                 .cloned()
-                .unwrap_or_else(|| current.fill.clone());
+                .unwrap_or_else(|| global_fill.clone());
             wall_proto::OutputStatus {
                 name: mon.name.clone(),
                 monitor: mon.label,
@@ -1260,6 +1313,7 @@ fn config_watcher_loop(
     wake_tx: &UnboundedSender<Wake>,
     fs_watcher: Option<&LibraryWatcher>,
     video_player: &VideoPlayer,
+    cmd_tx: &Sender<RpcCommand>,
 ) {
     let path = skwd_config::config_path();
     let mut last_stamp = file_stamp(&path);
@@ -1267,6 +1321,7 @@ fn config_watcher_loop(
     let mut last_folders = skwd_config::library_folders(&initial);
     let mut last_excluded = skwd_config::excluded_folders(&initial);
     let mut last_steam = steam_config_fingerprint(&initial);
+    let mut last_fill_spec = read_static_fill_spec(&initial, &Value::Null);
 
     loop {
         std::thread::sleep(Duration::from_millis(300));
@@ -1280,11 +1335,20 @@ fn config_watcher_loop(
         last_stamp = stamp;
         let current = read_config_json();
         video_player.update_policy(PlaybackPolicy::from_config(&current));
-        let fill_mode =
-            skwd_config::str_at(&current, skwd_config::keys::display::FILL_MODE, "fill");
-        let fill_color =
-            skwd_config::str_at(&current, skwd_config::keys::display::FILL_COLOR, "#000000");
-        video_player.set_fill(fill_mode, read_fill_modes(&current), &fill_color);
+        let fill_spec = read_static_fill_spec(&current, &Value::Null);
+        if fill_spec != last_fill_spec {
+            video_player.set_fill(
+                fill_spec.global_mode.clone(),
+                fill_spec.fill_modes.clone(),
+                &fill_spec.global_color,
+            );
+            let _ = cmd_tx.send(RpcCommand {
+                id: 0,
+                method: String::from("__refresh_static_fill__"),
+                params: Value::Null,
+            });
+            last_fill_spec = fill_spec;
+        }
         let folders = skwd_config::library_folders(&current);
         let excluded = skwd_config::excluded_folders(&current);
         let steam = steam_config_fingerprint(&current);
@@ -1304,6 +1368,31 @@ fn config_watcher_loop(
             wall_proto::ev::CONFIG_CHANGED,
             serde_json::to_value(event).unwrap_or(json!({})),
         );
+    }
+}
+
+fn refresh_static_wallpaper_fill(cache_dir: &Path, current: &mut CurrentWallpaper) {
+    if current.kind != wall_proto::kind::STATIC || current.path.is_empty() {
+        return;
+    }
+    let config = read_config_json();
+    let spec = read_static_fill_spec(&config, &Value::Null);
+    if current.applied_static_spec.as_ref() == Some(&spec) {
+        return;
+    }
+    let source = Path::new(&current.path);
+    match apply_static_wallpaper(source, &spec, cache_dir) {
+        Ok(_) => {
+            info!(
+                "windows static wallpaper fill refreshed: {} (fill={}, overrides={:?})",
+                source.display(),
+                spec.global_mode,
+                spec.fill_modes
+            );
+            current.fill.clone_from(&spec.global_mode);
+            current.applied_static_spec = Some(spec);
+        }
+        Err(err) => warn!("windows static wallpaper fill refresh failed: {err}"),
     }
 }
 
@@ -1350,21 +1439,50 @@ fn detect_initial_wallpaper(config: &Value) -> CurrentWallpaper {
         name,
         we_id: String::new(),
         fill: pos_fill,
+        applied_static_spec: None,
     }
 }
 
-fn resolve_fill_mode(config: &Value, params: &Value) -> String {
+fn read_static_fill_spec(config: &Value, params: &Value) -> StaticFillSpec {
+    let mut global_mode =
+        skwd_config::str_at(config, skwd_config::keys::display::FILL_MODE, "fill");
+    let mut fill_modes = read_fill_modes(config);
     if let Some(explicit) = params.get("fill").and_then(Value::as_str).filter(|v| !v.is_empty()) {
-        return explicit.to_string();
-    }
-    if let Some(output) = params.get("output").and_then(Value::as_str).filter(|v| !v.is_empty()) {
-        let key = format!("{}.{output}", skwd_config::keys::display::FILL_MODES);
-        let per_output = skwd_config::str_at(config, &key, "");
-        if !per_output.is_empty() {
-            return per_output;
+        if let Some(output) = params.get("output").and_then(Value::as_str).filter(|v| !v.is_empty())
+        {
+            fill_modes.insert(output.to_string(), explicit.to_string());
+        } else {
+            global_mode = explicit.to_string();
         }
     }
-    skwd_config::str_at(config, skwd_config::keys::display::FILL_MODE, "fill")
+    let global_color =
+        skwd_config::str_at(config, skwd_config::keys::display::FILL_COLOR, "#000000");
+    let background_colors = read_background_colors(config);
+    StaticFillSpec { global_mode, fill_modes, global_color, background_colors }
+}
+
+fn read_background_colors(config: &Value) -> HashMap<String, String> {
+    let Some(colors) = skwd_config::get(config, skwd_config::keys::display::BACKGROUND_COLORS)
+        .and_then(Value::as_object)
+    else {
+        return HashMap::new();
+    };
+    let modes = skwd_config::get(config, skwd_config::keys::display::BACKGROUND_MODES)
+        .and_then(Value::as_object);
+    colors
+        .iter()
+        .filter_map(|(name, value)| {
+            if modes
+                .and_then(|m| m.get(name))
+                .and_then(Value::as_str)
+                .is_some_and(|mode| mode.eq_ignore_ascii_case("inherit"))
+            {
+                return None;
+            }
+            let color = value.as_str()?.trim();
+            (!color.is_empty()).then(|| (name.clone(), color.to_string()))
+        })
+        .collect()
 }
 
 fn read_fill_modes(config: &Value) -> HashMap<String, String> {
