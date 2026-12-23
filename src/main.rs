@@ -1,3 +1,5 @@
+#![cfg_attr(all(target_os = "windows", not(debug_assertions)), windows_subsystem = "windows")]
+
 mod app;
 mod backend;
 mod contracts;
@@ -115,6 +117,10 @@ fn main() {
     if args.debug {
         metrics::force_on();
         log_diag();
+    }
+
+    if let Some(code) = shell::handle_windows_cli_flags(&args.arguments) {
+        std::process::exit(code);
     }
 
     let listener = shell::acquire_single_instance();

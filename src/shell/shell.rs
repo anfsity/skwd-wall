@@ -387,6 +387,46 @@ pub fn tray_resident() -> bool {
 }
 
 #[cfg(target_os = "windows")]
+pub fn start_minimized() -> bool {
+    super::windows_tray::start_minimized()
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn start_minimized() -> bool {
+    false
+}
+
+#[cfg(target_os = "windows")]
+pub fn handle_windows_cli_flags(arguments: &[String]) -> Option<i32> {
+    if arguments.iter().any(|arg| arg == "--enable-autostart") {
+        return Some(match super::windows_autostart::set_autostart_enabled(true) {
+            Ok(()) => 0,
+            Err(err) => {
+                log::error!("enable autostart failed: {err}");
+                eprintln!("skwd-wall: {err}");
+                1
+            }
+        });
+    }
+    if arguments.iter().any(|arg| arg == "--disable-autostart") {
+        return Some(match super::windows_autostart::set_autostart_enabled(false) {
+            Ok(()) => 0,
+            Err(err) => {
+                log::error!("disable autostart failed: {err}");
+                eprintln!("skwd-wall: {err}");
+                1
+            }
+        });
+    }
+    None
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn handle_windows_cli_flags(_arguments: &[String]) -> Option<i32> {
+    None
+}
+
+#[cfg(target_os = "windows")]
 pub fn reload_windows_hotkey() {
     super::windows_tray::reload_hotkey();
 }
@@ -638,15 +678,26 @@ pub(super) fn startup_fonts() -> Vec<std::borrow::Cow<'static, [u8]>> {
 #[cfg(target_os = "windows")]
 fn windows_overlay_window_settings() -> iced::window::Settings {
     let (x, y, width, height) = super::windows_tray::initial_overlay_logical_rect();
-    log::info!("windows initial overlay rect (primary-scaled): ({x:.1}, {y:.1}) {width:.1}x{height:.1}");
+    let minimized = super::windows_tray::start_minimized();
+    let resident = super::windows_tray::tray_resident();
+    log::info!(
+        "windows initial overlay rect (primary-scaled): ({x:.1}, {y:.1}) {width:.1}x{height:.1} visible={}",
+        !minimized
+    );
     iced::window::Settings {
         size: iced::Size::new(width, height),
         position: iced::window::Position::Specific(iced::Point::new(x, y)),
+        visible: !minimized,
         fullscreen: false,
         decorations: false,
         transparent: true,
         resizable: false,
         level: iced::window::Level::AlwaysOnTop,
+        platform_specific: iced::window::settings::PlatformSpecific {
+            skip_taskbar: resident,
+            corner_preference: iced::window::settings::platform::CornerPreference::DoNotRound,
+            ..iced::window::settings::PlatformSpecific::default()
+        },
         ..iced::window::Settings::default()
     }
 }

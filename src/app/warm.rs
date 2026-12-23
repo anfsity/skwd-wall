@@ -43,6 +43,12 @@ pub(crate) fn adopt_first_window(
     log::info!("adopted initial surface {id:?} as the overlay");
     #[cfg(target_os = "windows")]
     {
+        if crate::shell::start_minimized() {
+            app.runtime_state.stashed = true;
+            app.scene.release_while_hidden();
+            log::info!("windows overlay started minimized in system tray");
+            return iced::Task::none();
+        }
         iced::Task::batch([
             crate::shell::place_on_cursor_monitor(id),
             iced::window::gain_focus(id),

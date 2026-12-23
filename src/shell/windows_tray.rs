@@ -29,7 +29,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CW_USEDEFAULT, CreateIconIndirect, CreatePopupMenu, CreateWindowExW,
     DefWindowProcW, DestroyIcon, DestroyMenu, DispatchMessageW, FindWindowW, GetCursorPos,
     GetMessageW, GetSystemMetrics, HICON, HWND_TOPMOST, ICONINFO, IDI_APPLICATION, LoadIconW,
-    MF_DISABLED, MF_GRAYED, MF_SEPARATOR, MF_STRING, MSG, PM_NOREMOVE, PeekMessageW, PostMessageW,
+    MF_CHECKED, MF_DISABLED, MF_GRAYED, MF_SEPARATOR, MF_STRING, MF_UNCHECKED, MSG, PM_NOREMOVE,
+    PeekMessageW, PostMessageW,
     RegisterClassW, RegisterWindowMessageW, SM_CXSCREEN, SM_CYSCREEN, SW_SHOW, SW_SHOWNORMAL,
     SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_SHOWWINDOW, SetForegroundWindow, SetWindowPos,
     ShowWindow, TPM_BOTTOMALIGN, TPM_LEFTALIGN,
@@ -51,6 +52,8 @@ const WM_SKWD_RELOAD_HOTKEY: u32 = WM_APP + 3;
 const CMD_TOGGLE: usize = 1001;
 const CMD_OPEN_CONFIG: usize = 1002;
 const CMD_QUIT: usize = 1003;
+const CMD_TOGGLE_AUTOSTART: usize = 1004;
+const CMD_OPEN_LOGS: usize = 1005;
 
 static TRAY_RESIDENT: AtomicBool = AtomicBool::new(false);
 static TRAY_HWND: AtomicIsize = AtomicIsize::new(0);
@@ -96,6 +99,11 @@ pub fn tray_resident() -> bool {
     TRAY_RESIDENT.load(Ordering::Relaxed)
 }
 
+pub fn start_minimized() -> bool {
+    should_run_resident()
+        && std::env::args().any(|arg| arg == "--minimized" || arg == "--tray")
+}
+
 fn should_run_resident() -> bool {
     if std::env::var_os("SKWD_WALL_AUTO_EXIT_MS").is_some() {
         return false;
@@ -120,8 +128,12 @@ pub fn acquire_single_instance() -> Option<SingleInstanceGuard> {
         if let Ok(existing) = unsafe { FindWindowW(&class, PCWSTR::null()) }
             && !existing.0.is_null()
         {
-            let _ = unsafe { PostMessageW(existing, WM_SKWD_TOGGLE, WPARAM(0), LPARAM(0)) };
-            log::info!("windows single-instance: signaled running instance, exiting");
+            if start_minimized() {
+                log::info!("windows single-instance: already running (minimized launch), exiting");
+            } else {
+                let _ = unsafe { PostMessageW(existing, WM_SKWD_TOGGLE, WPARAM(0), LPARAM(0)) };
+                log::info!("windows single-instance: signaled running instance, exiting");
+            }
             crate::hard_exit(0);
         }
     }
@@ -648,7 +660,11 @@ unsafe fn show_tray_menu(hwnd: HWND) {
         _ => String::from("Show / Hide Picker"),
     };
     let toggle_text = HSTRING::from(toggle_label);
+    let autostart_enabled = super::windows_autostart::is_autostart_enabled();
+    let autostart_flags = MF_STRING | if autostart_enabled { MF_CHECKED } else { MF_UNCHECKED };
+    let autostart_text = HSTRING::from("Start with Windows");
     let config_text = HSTRING::from("Open Config (config.json)");
+    let logs_text = HSTRING::from("Open Log File (skwd-wall.log)");
     let quit_text = HSTRING::from("Quit Skwd-wall");
     unsafe {
         let _ = AppendMenuW(menu, MF_STRING, CMD_TOGGLE, &toggle_text);
@@ -658,7 +674,10 @@ unsafe fn show_tray_menu(hwnd: HWND) {
             let conflict_text = HSTRING::from(format!("Hotkey in use: {key} (edit windows.hotkey)"));
             let _ = AppendMenuW(menu, MF_STRING | MF_GRAYED | MF_DISABLED, 0, &conflict_text);
         }
+        let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
+        let _ = AppendMenuW(menu, autostart_flags, CMD_TOGGLE_AUTOSTART, &autostart_text);
         let _ = AppendMenuW(menu, MF_STRING, CMD_OPEN_CONFIG, &config_text);
+        let _ = AppendMenuW(menu, MF_STRING, CMD_OPEN_LOGS, &logs_text);
         let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
         let _ = AppendMenuW(menu, MF_STRING, CMD_QUIT, &quit_text);
         let mut pt = POINT::default();
@@ -680,6 +699,27 @@ fn open_config_file() {
             format!("{{\n  \"windows\": {{\n    \"hotkey\": \"{DEFAULT_HOTKEY}\"\n  }}\n}}\n");
         let _ = std::fs::write(&path, default_json);
     }
+    let verb = HSTRING::from("open");
+    let target = HSTRING::from(path.as_os_str());
+    unsafe {
+        let _ = ShellExecuteW(
+            None,
+            PCWSTR(verb.as_ptr()),
+            PCWSTR(target.as_ptr()),
+            PCWSTR::null(),
+            PCWSTR::null(),
+            SW_SHOWNORMAL,
+        );
+    }
+}
+
+fn open_log_file() {
+    let target_path = skwd_log::log_path("skwd-wall").filter(|p| p.is_file()).or_else(|| {
+        skwd_log::log_path("skwd-wall").and_then(|p| p.parent().map(std::path::Path::to_path_buf))
+    });
+    let Some(path) = target_path else {
+        return;
+    };
     let verb = HSTRING::from("open");
     let target = HSTRING::from(path.as_os_str());
     unsafe {
@@ -746,7 +786,14 @@ unsafe extern "system" fn control_wnd_proc(
             let cmd = wparam.0 & 0xffff;
             match cmd {
                 CMD_TOGGLE => send_wake(crate::infrastructure::runtime::Wake::Toggle),
+                CMD_TOGGLE_AUTOSTART => {
+                    let next = !super::windows_autostart::is_autostart_enabled();
+                    if let Err(err) = super::windows_autostart::set_autostart_enabled(next) {
+                        log::warn!("windows autostart toggle failed: {err}");
+                    }
+                }
                 CMD_OPEN_CONFIG => open_config_file(),
+                CMD_OPEN_LOGS => open_log_file(),
                 CMD_QUIT => {
                     log::info!("windows tray quit requested");
                     crate::hard_exit(0);
