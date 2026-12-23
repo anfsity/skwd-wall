@@ -12,7 +12,9 @@ use serde_json::{Value, json};
 use crate::infrastructure::ipc::IpcMsg;
 use crate::infrastructure::runtime::Wake;
 
-use super::apply::{apply_static_wallpaper, enumerate_monitors, move_to_recycle_bin};
+use super::apply::{
+    apply_static_wallpaper, current_desktop_wallpaper, enumerate_monitors, move_to_recycle_bin,
+};
 use super::metadata::{CachedAnalysis, LibraryStore};
 use super::scanner::{PendingThumb, read_config_json, scan_library};
 use super::thumbnails::generate_thumbnail_and_analysis;
@@ -83,10 +85,7 @@ fn backend_loop(cmd_rx: &Receiver<RpcCommand>, wake_tx: &UnboundedSender<Wake>) 
     let (thumb_tx, thumb_rx) = mpsc::channel::<PendingThumb>();
     let video_player = VideoPlayer::start(wake_tx.clone());
     video_player.update_policy(PlaybackPolicy::from_config(&config));
-    let mut current = CurrentWallpaper {
-        fill: String::from("fill"),
-        ..CurrentWallpaper::default()
-    };
+    let mut current = detect_initial_wallpaper(&config);
     let mut path_to_key: HashMap<String, String> = HashMap::new();
     let mut theme_preview_cache: HashMap<String, Value> = HashMap::new();
     let initial_roots: Vec<PathBuf> = skwd_config::library_folders(&config)
@@ -405,14 +404,9 @@ fn handle_wall_apply(
     }
 
     let config = read_config_json();
-    let fill_mode = params
-        .get("fill")
-        .and_then(Value::as_str)
-        .filter(|value| !value.is_empty())
-        .map_or_else(
-            || skwd_config::str_at(&config, skwd_config::keys::display::FILL_MODE, "fill"),
-            str::to_string,
-        );
+    let fill_mode = resolve_fill_mode(&config, params);
+    let fill_color =
+        skwd_config::str_at(&config, skwd_config::keys::display::FILL_COLOR, "#000000");
 
     let source_path = Path::new(path_str);
     let apply_token = params
@@ -421,8 +415,6 @@ fn handle_wall_apply(
         .map(str::to_string);
 
     if kind == wall_proto::kind::VIDEO {
-        let fill_color =
-            skwd_config::str_at(&config, skwd_config::keys::display::FILL_COLOR, "#000000");
         let mute = params
             .get("mute")
             .and_then(Value::as_bool)
@@ -489,7 +481,7 @@ fn handle_wall_apply(
     } else {
         // Tear down any active video wallpaper host window first so static wallpaper shows through.
         video_player.stop();
-        match apply_static_wallpaper(source_path, &fill_mode, cache_dir) {
+        match apply_static_wallpaper(source_path, &fill_mode, &fill_color, cache_dir) {
             Ok(applied_path) => {
                 info!(
                     "windows wallpaper applied: {} (fill={fill_mode})",
@@ -858,6 +850,40 @@ fn config_watcher_loop(
             serde_json::to_value(event).unwrap_or(json!({})),
         );
     }
+}
+
+fn detect_initial_wallpaper(config: &Value) -> CurrentWallpaper {
+    let default_fill =
+        skwd_config::str_at(config, skwd_config::keys::display::FILL_MODE, "fill");
+    let Some((path, pos_fill)) = current_desktop_wallpaper() else {
+        return CurrentWallpaper { fill: default_fill, ..CurrentWallpaper::default() };
+    };
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let path_str = path.to_string_lossy().into_owned();
+    info!("detected initial windows static wallpaper: {path_str} (fill={pos_fill})");
+    CurrentWallpaper {
+        kind: wall_proto::kind::STATIC.to_string(),
+        path: path_str,
+        name,
+        fill: pos_fill,
+    }
+}
+
+fn resolve_fill_mode(config: &Value, params: &Value) -> String {
+    if let Some(explicit) = params.get("fill").and_then(Value::as_str).filter(|v| !v.is_empty()) {
+        return explicit.to_string();
+    }
+    if let Some(output) = params.get("output").and_then(Value::as_str).filter(|v| !v.is_empty()) {
+        let key = format!("{}.{output}", skwd_config::keys::display::FILL_MODES);
+        let per_output = skwd_config::str_at(config, &key, "");
+        if !per_output.is_empty() {
+            return per_output;
+        }
+    }
+    skwd_config::str_at(config, skwd_config::keys::display::FILL_MODE, "fill")
 }
 
 fn same_file_path(a: &str, b: &str) -> bool {

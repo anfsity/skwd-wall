@@ -1,9 +1,10 @@
 use std::path::{Path, PathBuf};
 
-use windows::Win32::Foundation::{BOOL, LPARAM, RECT};
+use windows::Win32::Foundation::{BOOL, COLORREF, LPARAM, RECT};
 use windows::Win32::Graphics::Gdi::{EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITORINFOEXW};
 use windows::Win32::System::Com::{
-    CLSCTX_ALL, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx, CoUninitialize,
+    CLSCTX_ALL, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree,
+    CoUninitialize,
 };
 use windows::Win32::UI::Shell::{
     DESKTOP_WALLPAPER_POSITION, DWPOS_CENTER, DWPOS_FILL, DWPOS_FIT, DWPOS_SPAN, DWPOS_STRETCH,
@@ -117,6 +118,7 @@ pub(super) fn primary_monitor_size() -> (i32, i32) {
 pub(super) fn apply_static_wallpaper(
     source: &Path,
     fill_mode: &str,
+    fill_color: &str,
     cache_dir: &Path,
 ) -> Result<PathBuf, String> {
     if !source.is_file() {
@@ -124,13 +126,39 @@ pub(super) fn apply_static_wallpaper(
     }
     let resolved = prepare_wallpaper_image(source, cache_dir)?;
     let position = map_fill_mode(fill_mode);
-    match apply_via_desktop_wallpaper(&resolved, position) {
+    let bg_color = parse_colorref(fill_color);
+    match apply_via_desktop_wallpaper(&resolved, position, bg_color) {
         Ok(()) => Ok(resolved),
         Err(com_err) => {
             log::warn!("IDesktopWallpaper failed ({com_err}), falling back to SystemParametersInfoW");
             apply_via_spi(&resolved)?;
             Ok(resolved)
         }
+    }
+}
+
+pub(super) fn current_desktop_wallpaper() -> Option<(PathBuf, String)> {
+    unsafe {
+        let com_init = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        let result = (|| -> Option<(PathBuf, String)> {
+            let wallpaper: IDesktopWallpaper =
+                CoCreateInstance(&DesktopWallpaper, None, CLSCTX_ALL).ok()?;
+            let raw_path = wallpaper.GetWallpaper(PCWSTR::null()).ok()?;
+            let path_str = raw_path.to_string().ok();
+            CoTaskMemFree(Some(raw_path.0.cast()));
+            let path = PathBuf::from(path_str?.trim());
+            if !path.is_file() {
+                return None;
+            }
+            let fill = wallpaper
+                .GetPosition()
+                .map_or_else(|_| String::from("fill"), |pos| fill_mode_name(pos).to_string());
+            Some((path, fill))
+        })();
+        if com_init.is_ok() {
+            CoUninitialize();
+        }
+        result
     }
 }
 
@@ -193,9 +221,32 @@ fn map_fill_mode(mode: &str) -> DESKTOP_WALLPAPER_POSITION {
     }
 }
 
+fn fill_mode_name(pos: DESKTOP_WALLPAPER_POSITION) -> &'static str {
+    match pos {
+        DWPOS_FIT => "fit",
+        DWPOS_STRETCH => "stretch",
+        DWPOS_TILE => "tile",
+        DWPOS_CENTER => "center",
+        DWPOS_SPAN => "span",
+        _ => "fill",
+    }
+}
+
+pub(super) fn parse_colorref(hex: &str) -> Option<COLORREF> {
+    let clean = hex.trim().trim_start_matches('#');
+    if clean.len() != 6 {
+        return None;
+    }
+    let r = u8::from_str_radix(&clean[0..2], 16).ok()?;
+    let g = u8::from_str_radix(&clean[2..4], 16).ok()?;
+    let b = u8::from_str_radix(&clean[4..6], 16).ok()?;
+    Some(COLORREF(u32::from(r) | (u32::from(g) << 8) | (u32::from(b) << 16)))
+}
+
 fn apply_via_desktop_wallpaper(
     path: &Path,
     position: DESKTOP_WALLPAPER_POSITION,
+    bg_color: Option<COLORREF>,
 ) -> Result<(), String> {
     unsafe {
         let com_init = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
@@ -203,6 +254,11 @@ fn apply_via_desktop_wallpaper(
             let wallpaper: IDesktopWallpaper =
                 CoCreateInstance(&DesktopWallpaper, None, CLSCTX_ALL)
                     .map_err(|err| format!("CoCreateInstance(DesktopWallpaper): {err}"))?;
+            if let Some(color) = bg_color
+                && let Err(err) = wallpaper.SetBackgroundColor(color)
+            {
+                log::warn!("IDesktopWallpaper::SetBackgroundColor failed: {err}");
+            }
             wallpaper
                 .SetPosition(position)
                 .map_err(|err| format!("SetPosition failed: {err}"))?;
@@ -234,3 +290,7 @@ fn apply_via_spi(path: &Path) -> Result<(), String> {
         .map_err(|err| format!("SystemParametersInfoW(SPI_SETDESKWALLPAPER): {err}"))
     }
 }
+
+#[cfg(test)]
+#[path = "apply_tests.rs"]
+mod tests;
