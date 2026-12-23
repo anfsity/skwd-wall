@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -97,6 +98,7 @@ enum PlayerCommand {
     Play {
         path: PathBuf,
         fill: String,
+        fill_modes: HashMap<String, String>,
         fill_color: [f32; 4],
         mute: bool,
         volume: u32,
@@ -109,6 +111,11 @@ enum PlayerCommand {
     SetAudio {
         mute: Option<bool>,
         volume: Option<u32>,
+    },
+    SetFill {
+        fill: String,
+        fill_modes: HashMap<String, String>,
+        fill_color: [f32; 4],
     },
     SetManualPaused(bool),
     UpdatePolicy(PlaybackPolicy),
@@ -142,10 +149,12 @@ impl VideoPlayer {
         Self { tx, state }
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub(in crate::infrastructure::windows) fn play(
         &self,
         path: PathBuf,
         fill: String,
+        fill_modes: HashMap<String, String>,
         fill_color_hex: &str,
         mute: bool,
         volume: u32,
@@ -156,6 +165,7 @@ impl VideoPlayer {
             .send(PlayerCommand::Play {
                 path,
                 fill,
+                fill_modes,
                 fill_color: parse_clear_color(fill_color_hex),
                 mute,
                 volume: volume.min(100),
@@ -166,6 +176,19 @@ impl VideoPlayer {
         ack_rx
             .recv_timeout(Duration::from_secs(4))
             .unwrap_or(Ok(()))
+    }
+
+    pub(in crate::infrastructure::windows) fn set_fill(
+        &self,
+        fill: String,
+        fill_modes: HashMap<String, String>,
+        fill_color_hex: &str,
+    ) {
+        let _ = self.tx.send(PlayerCommand::SetFill {
+            fill,
+            fill_modes,
+            fill_color: parse_clear_color(fill_color_hex),
+        });
     }
 
     pub(in crate::infrastructure::windows) fn stop(&self) {
@@ -236,6 +259,7 @@ struct ActiveSession {
     mf_events: Receiver<(u32, usize, u32)>,
     path: PathBuf,
     fill: String,
+    fill_modes: HashMap<String, String>,
     fill_color: [f32; 4],
     mute: bool,
     volume: u32,
@@ -256,6 +280,7 @@ impl ActiveSession {
     fn create(
         path: &Path,
         fill: String,
+        fill_modes: HashMap<String, String>,
         fill_color: [f32; 4],
         mute: bool,
         volume: u32,
@@ -283,6 +308,7 @@ impl ActiveSession {
             mf_events,
             path: PathBuf::new(),
             fill,
+            fill_modes,
             fill_color,
             mute,
             volume,
@@ -431,6 +457,7 @@ impl ActiveSession {
             self.video_w,
             self.video_h,
             &self.fill,
+            &self.fill_modes,
             (self.host.bounds.width, self.host.bounds.height),
             &self.host.bounds.monitors,
         );
@@ -628,13 +655,22 @@ fn video_thread_main(
                 info!("windows video host parent lost (explorer restart?), recreating host");
                 let path = active.path.clone();
                 let fill = active.fill.clone();
+                let fill_modes = active.fill_modes.clone();
                 let fill_color = active.fill_color;
                 let mute = active.mute;
                 let volume = active.volume;
                 let policy = active.policy;
                 let manual_paused = active.manual_paused;
                 session = None;
-                match ActiveSession::create(&path, fill, fill_color, mute, volume, policy) {
+                match ActiveSession::create(
+                    &path,
+                    fill,
+                    fill_modes,
+                    fill_color,
+                    mute,
+                    volume,
+                    policy,
+                ) {
                     Ok(mut rebuilt) => {
                         rebuilt.manual_paused = manual_paused;
                         rebuilt.sync_engine_pause_state();
@@ -686,18 +722,45 @@ fn handle_command(
     wake_tx: &UnboundedSender<Wake>,
 ) -> bool {
     match cmd {
-        PlayerCommand::Play { path, fill, fill_color, mute, volume, policy, ack } => {
+        PlayerCommand::Play { path, fill, fill_modes, fill_color, mute, volume, policy, ack } => {
+            let cleaned = clean_windows_path(&path);
+            if let Some(active) = session.as_mut()
+                && active.host.is_alive()
+                && active.path.to_string_lossy().eq_ignore_ascii_case(&cleaned.to_string_lossy())
+            {
+                // Same video already active: update fill/color/audio in place without restarting!
+                active.fill = fill;
+                active.fill_modes = fill_modes;
+                active.fill_color = fill_color;
+                active.policy = policy;
+                active.apply_audio(Some(mute), Some(volume));
+                active.force_redraw = true;
+                update_snapshot(state, active);
+                emit_playback_event(wake_tx, state);
+                let _ = ack.send(Ok(()));
+                return false;
+            }
+
             let result = if let Some(active) = session.as_mut()
                 && active.host.is_alive()
             {
                 active.fill = fill;
+                active.fill_modes = fill_modes;
                 active.fill_color = fill_color;
                 active.policy = policy;
                 active.apply_audio(Some(mute), Some(volume));
                 active.load_source(&path)
             } else {
                 *session = None;
-                match ActiveSession::create(&path, fill, fill_color, mute, volume, policy) {
+                match ActiveSession::create(
+                    &path,
+                    fill,
+                    fill_modes,
+                    fill_color,
+                    mute,
+                    volume,
+                    policy,
+                ) {
                     Ok(created) => {
                         *session = Some(created);
                         Ok(())
@@ -746,6 +809,15 @@ fn handle_command(
                 if let Some(v) = volume {
                     guard.volume = v.min(100);
                 }
+            }
+            false
+        }
+        PlayerCommand::SetFill { fill, fill_modes, fill_color } => {
+            if let Some(active) = session.as_mut() {
+                active.fill = fill;
+                active.fill_modes = fill_modes;
+                active.fill_color = fill_color;
+                active.force_redraw = true;
             }
             false
         }

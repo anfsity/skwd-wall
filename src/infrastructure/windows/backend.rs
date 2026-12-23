@@ -415,6 +415,7 @@ fn handle_wall_apply(
         .map(str::to_string);
 
     if kind == wall_proto::kind::VIDEO {
+        let fill_modes = read_fill_modes(&config);
         let mute = params
             .get("mute")
             .and_then(Value::as_bool)
@@ -428,6 +429,7 @@ fn handle_wall_apply(
         match video_player.play(
             source_path.to_path_buf(),
             fill_mode.clone(),
+            fill_modes,
             &fill_color,
             mute,
             volume,
@@ -598,35 +600,44 @@ fn emit_apply_failure(
 }
 
 fn outputs_response(current: &CurrentWallpaper, video_player: &VideoPlayer) -> Value {
+    let config = read_config_json();
+    let fill_modes = read_fill_modes(&config);
     let snap = video_player.snapshot();
     let is_video = snap.active && current.kind == wall_proto::kind::VIDEO;
     let outputs: Vec<wall_proto::OutputStatus> = enumerate_monitors()
         .into_iter()
-        .map(|mon| wall_proto::OutputStatus {
-            name: mon.name.clone(),
-            monitor: mon.label,
-            target: mon.name,
-            connected: true,
-            width: mon.width,
-            height: mon.height,
-            logical_width: mon.width,
-            logical_height: mon.height,
-            current: current.name.clone(),
-            kind: if current.path.is_empty() {
-                String::new()
-            } else if is_video {
-                wall_proto::kind::VIDEO.to_string()
-            } else {
-                wall_proto::kind::STATIC.to_string()
-            },
-            path: current.path.clone(),
-            we_id: String::new(),
-            mute: if is_video { snap.mute } else { true },
-            volume: if is_video { snap.volume } else { 0 },
-            fill: current.fill.clone(),
-            audio_shared: is_video,
-            paused: is_video && snap.is_paused(),
-            manual_paused: is_video && snap.manual_paused,
+        .map(|mon| {
+            let effective_fill = fill_modes
+                .get(&mon.name)
+                .filter(|v| !v.is_empty())
+                .cloned()
+                .unwrap_or_else(|| current.fill.clone());
+            wall_proto::OutputStatus {
+                name: mon.name.clone(),
+                monitor: mon.label,
+                target: mon.name,
+                connected: true,
+                width: mon.width,
+                height: mon.height,
+                logical_width: mon.width,
+                logical_height: mon.height,
+                current: current.name.clone(),
+                kind: if current.path.is_empty() {
+                    String::new()
+                } else if is_video {
+                    wall_proto::kind::VIDEO.to_string()
+                } else {
+                    wall_proto::kind::STATIC.to_string()
+                },
+                path: current.path.clone(),
+                we_id: String::new(),
+                mute: if is_video { snap.mute } else { true },
+                volume: if is_video { snap.volume } else { 0 },
+                fill: effective_fill,
+                audio_shared: is_video,
+                paused: is_video && snap.is_paused(),
+                manual_paused: is_video && snap.manual_paused,
+            }
         })
         .collect();
     json!({ "outputs": outputs })
@@ -834,6 +845,11 @@ fn config_watcher_loop(
         last_stamp = stamp;
         let current = read_config_json();
         video_player.update_policy(PlaybackPolicy::from_config(&current));
+        let fill_mode =
+            skwd_config::str_at(&current, skwd_config::keys::display::FILL_MODE, "fill");
+        let fill_color =
+            skwd_config::str_at(&current, skwd_config::keys::display::FILL_COLOR, "#000000");
+        video_player.set_fill(fill_mode, read_fill_modes(&current), &fill_color);
         let folders = skwd_config::library_folders(&current);
         let excluded = skwd_config::excluded_folders(&current);
         let library_changed = folders != last_folders || excluded != last_excluded;
@@ -884,6 +900,20 @@ fn resolve_fill_mode(config: &Value, params: &Value) -> String {
         }
     }
     skwd_config::str_at(config, skwd_config::keys::display::FILL_MODE, "fill")
+}
+
+fn read_fill_modes(config: &Value) -> HashMap<String, String> {
+    let Some(map) =
+        skwd_config::get(config, skwd_config::keys::display::FILL_MODES).and_then(Value::as_object)
+    else {
+        return HashMap::new();
+    };
+    map.iter()
+        .filter_map(|(name, value)| {
+            let mode = value.as_str()?.trim();
+            (!mode.is_empty()).then(|| (name.clone(), mode.to_string()))
+        })
+        .collect()
 }
 
 fn same_file_path(a: &str, b: &str) -> bool {

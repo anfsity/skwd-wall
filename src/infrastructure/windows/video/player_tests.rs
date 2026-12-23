@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
@@ -49,10 +50,31 @@ fn video_player_plays_pauses_and_cleans_up_workerw_host() {
     let (wake_tx, _wake_rx) = unbounded();
     let player = VideoPlayer::start(wake_tx);
     player
-        .play(mp4, String::from("fill"), "#000000", true, 50, PlaybackPolicy::default())
+        .play(
+            mp4.clone(),
+            String::from("fill"),
+            HashMap::new(),
+            "#000000",
+            true,
+            50,
+            PlaybackPolicy::default(),
+        )
         .expect("Media Foundation VideoPlayer should play H.264 mp4 on WorkerW");
 
     std::thread::sleep(Duration::from_millis(350));
+    // Re-applying same video with a different fill mode updates in place cleanly.
+    player
+        .play(
+            mp4,
+            String::from("fit"),
+            HashMap::from([(String::from("DISPLAY1"), String::from("center"))]),
+            "#112233",
+            true,
+            50,
+            PlaybackPolicy::default(),
+        )
+        .expect("in-place fill mode update should succeed");
+    player.set_fill(String::from("stretch"), HashMap::new(), "#000000");
     player.set_audio(Some(false), Some(25));
     player.set_manual_paused(true);
     std::thread::sleep(Duration::from_millis(120));

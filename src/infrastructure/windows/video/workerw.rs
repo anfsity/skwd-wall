@@ -4,8 +4,8 @@ use windows::Win32::Foundation::{BOOL, HWND, LPARAM, LRESULT, POINT, RECT, WPARA
 use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
 use windows::Win32::Graphics::Gdi::{
     EnumDisplayMonitors, GetMonitorInfoW, HBRUSH, HDC, HMONITOR, InvalidateRect,
-    MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow, RDW_ALLCHILDREN, RDW_ERASE,
-    RDW_INVALIDATE, RDW_UPDATENOW, RedrawWindow, ScreenToClient,
+    MONITOR_DEFAULTTONEAREST, MONITORINFO, MONITORINFOEXW, MonitorFromWindow, RDW_ALLCHILDREN,
+    RDW_ERASE, RDW_INVALIDATE, RDW_UPDATENOW, RedrawWindow, ScreenToClient,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -300,11 +300,22 @@ pub(super) fn query_desktop_bounds() -> DesktopBounds {
         data: LPARAM,
     ) -> BOOL {
         let ctx = unsafe { &mut *(data.0 as *mut EnumCtx) };
-        let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
-        if unsafe { GetMonitorInfoW(hmon, &raw mut info) }.as_bool() {
-            let rc = info.rcMonitor;
+        let mut info = MONITORINFOEXW::default();
+        info.monitorInfo.cbSize = size_of::<MONITORINFOEXW>() as u32;
+        if unsafe { GetMonitorInfoW(hmon, (&raw mut info.monitorInfo).cast()) }.as_bool() {
+            let rc = info.monitorInfo.rcMonitor;
             if rc.right > rc.left && rc.bottom > rc.top {
+                let len =
+                    info.szDevice.iter().position(|&c| c == 0).unwrap_or(info.szDevice.len());
+                let raw_name = String::from_utf16_lossy(&info.szDevice[..len]);
+                let clean = raw_name.trim_start_matches(r"\\.\").to_string();
+                let name = if clean.is_empty() {
+                    format!("DISPLAY{}", ctx.monitors.len() + 1)
+                } else {
+                    clean
+                };
                 ctx.monitors.push(MonitorRect {
+                    name,
                     left: rc.left - ctx.vx,
                     top: rc.top - ctx.vy,
                     right: rc.right - ctx.vx,
@@ -334,7 +345,13 @@ pub(super) fn query_desktop_bounds() -> DesktopBounds {
         )
     };
     if ctx.monitors.is_empty() {
-        ctx.monitors.push(MonitorRect { left: 0, top: 0, right: width, bottom: height });
+        ctx.monitors.push(MonitorRect {
+            name: String::from("DISPLAY1"),
+            left: 0,
+            top: 0,
+            right: width,
+            bottom: height,
+        });
     }
 
     DesktopBounds { vx, vy, width, height, monitors: ctx.monitors }

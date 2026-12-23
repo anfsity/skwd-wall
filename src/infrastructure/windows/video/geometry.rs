@@ -1,5 +1,8 @@
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+use std::collections::HashMap;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct MonitorRect {
+    pub name: String,
     pub left: i32,
     pub top: i32,
     pub right: i32,
@@ -7,11 +10,11 @@ pub(super) struct MonitorRect {
 }
 
 impl MonitorRect {
-    pub(super) fn width(self) -> i32 {
+    pub(super) fn width(&self) -> i32 {
         (self.right - self.left).max(1)
     }
 
-    pub(super) fn height(self) -> i32 {
+    pub(super) fn height(&self) -> i32 {
         (self.bottom - self.top).max(1)
     }
 }
@@ -28,28 +31,39 @@ pub(super) fn compute_placements(
     video_w: u32,
     video_h: u32,
     fill_mode: &str,
+    fill_modes: &HashMap<String, String>,
     virtual_size: (i32, i32),
     monitors: &[MonitorRect],
 ) -> Vec<VideoPlacement> {
-    let mode = fill_mode.trim().to_ascii_lowercase();
-    if mode == "span" || monitors.is_empty() {
+    let global_mode = fill_mode.trim().to_ascii_lowercase();
+    let has_per_monitor = monitors.iter().any(|mon| {
+        fill_modes.get(&mon.name).is_some_and(|m| !m.trim().is_empty())
+    });
+    if (global_mode == "span" && !has_per_monitor) || monitors.is_empty() {
         let full = MonitorRect {
+            name: String::new(),
             left: 0,
             top: 0,
             right: virtual_size.0.max(1),
             bottom: virtual_size.1.max(1),
         };
-        return vec![place_in_rect(video_w, video_h, "fill", full)];
+        return vec![place_in_rect(video_w, video_h, "fill", &full)];
     }
 
     monitors
         .iter()
-        .copied()
-        .map(|mon| place_in_rect(video_w, video_h, &mode, mon))
+        .map(|mon| {
+            let effective = fill_modes
+                .get(&mon.name)
+                .map(|m| m.trim().to_ascii_lowercase())
+                .filter(|m| !m.is_empty())
+                .unwrap_or_else(|| global_mode.clone());
+            place_in_rect(video_w, video_h, &effective, mon)
+        })
         .collect()
 }
 
-fn place_in_rect(video_w: u32, video_h: u32, mode: &str, target: MonitorRect) -> VideoPlacement {
+fn place_in_rect(video_w: u32, video_h: u32, mode: &str, target: &MonitorRect) -> VideoPlacement {
     let dst_full = [target.left, target.top, target.right, target.bottom];
     if video_w == 0 || video_h == 0 {
         return VideoPlacement { src: [0.0, 0.0, 1.0, 1.0], dst: dst_full };
@@ -74,8 +88,10 @@ fn place_in_rect(video_w: u32, video_h: u32, mode: &str, target: MonitorRect) ->
             }
         }
         "center" | "centre" | "no" => {
-            let (src_l, src_r, dst_l, dst_r) = center_axis(video_w as i32, target.left, target.right);
-            let (src_t, src_b, dst_t, dst_b) = center_axis(video_h as i32, target.top, target.bottom);
+            let (src_l, src_r, dst_l, dst_r) =
+                center_axis(video_w as i32, target.left, target.right);
+            let (src_t, src_b, dst_t, dst_b) =
+                center_axis(video_h as i32, target.top, target.bottom);
             VideoPlacement {
                 src: [src_l, src_t, src_r, src_b],
                 dst: [dst_l, dst_t, dst_r, dst_b],
