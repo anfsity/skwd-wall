@@ -2,462 +2,96 @@
 
 <div align="center">
 
-**Distros**<br>
-![Arch Linux](https://img.shields.io/badge/Arch_Linux-1793D1?style=for-the-badge&logo=archlinux&logoColor=white)
-![CachyOS](https://img.shields.io/badge/CachyOS-00AA88?style=for-the-badge&logo=cachyos&logoColor=white)
-![Fedora](https://img.shields.io/badge/Fedora-51A2DA?style=for-the-badge&logo=fedora&logoColor=white)
-![Bazzite](https://img.shields.io/badge/Bazzite-6554C0?style=for-the-badge)
-![NixOS](https://img.shields.io/badge/NixOS-5277C3?style=for-the-badge&logo=nixos&logoColor=white)
-![Debian](https://img.shields.io/badge/Debian-A81D33?style=for-the-badge&logo=debian&logoColor=white)
-![Ubuntu](https://img.shields.io/badge/Ubuntu-E95420?style=for-the-badge&logo=ubuntu&logoColor=white)
-![Pop!_OS](https://img.shields.io/badge/Pop!__OS-48B9C7?style=for-the-badge&logo=popos&logoColor=white)
-![Void Linux](https://img.shields.io/badge/Void_Linux-478061?style=for-the-badge&logo=voidlinux&logoColor=white)
+**Skwd-wall for Windows** — Windows port of [liixini/skwd-wall](https://github.com/liixini/skwd-wall)
 
-**Compositors**<br>
-![Niri](https://img.shields.io/badge/Niri-4B83CD?style=for-the-badge&logo=niri&logoColor=white)
-![Umbriel](https://img.shields.io/badge/Umbriel-3A6EA5?style=for-the-badge)
-![Hyprland](https://img.shields.io/badge/Hyprland-58E1FF?style=for-the-badge&logo=hyprland&logoColor=black)
-![KDE Plasma](https://img.shields.io/badge/KDE_Plasma-1D99F3?style=for-the-badge&logo=kdeplasma&logoColor=white)
-![Mango](https://img.shields.io/badge/Mango-FF9900?style=for-the-badge&logo=wayland&logoColor=white)
-![Sway](https://img.shields.io/badge/Sway-68751C?style=for-the-badge&logo=sway&logoColor=white)
-![COSMIC](https://img.shields.io/badge/COSMIC-FFAD00?style=for-the-badge&logo=system76&logoColor=black)
-![labwc](https://img.shields.io/badge/labwc-555555?style=for-the-badge&logo=wayland&logoColor=white)
-
-**Shells supported out of the box, but any shell can be configured to work**<br>
-![Noctalia](https://img.shields.io/badge/Noctalia-A9AEFE?style=for-the-badge)
-![end4](https://img.shields.io/badge/end4-6750A4?style=for-the-badge)
-![Caelestia](https://img.shields.io/badge/Caelestia-D0A8E0?style=for-the-badge)
-![DMS](https://img.shields.io/badge/DMS-4F378B?style=for-the-badge)
-
-![Stars](https://img.shields.io/github/stars/liixini/skwd-wall?style=for-the-badge)
-![License](https://img.shields.io/github/license/liixini/skwd-wall?style=for-the-badge)
-![Last Commit](https://img.shields.io/github/last-commit/liixini/skwd-wall?style=for-the-badge)
-![Repo Size](https://img.shields.io/github/repo-size/liixini/skwd-wall?style=for-the-badge)
-![Issues](https://img.shields.io/github/issues/liixini/skwd-wall?style=for-the-badge)
+![Windows 10](https://img.shields.io/badge/Windows_10-0078D6?style=for-the-badge&logo=windows&logoColor=white)
+![Rust](https://img.shields.io/badge/Rust-1.93%2B-000000?style=for-the-badge&logo=rust&logoColor=white)
+![DirectX 12](https://img.shields.io/badge/DirectX_12-107C10?style=for-the-badge)
+![License](https://img.shields.io/github/license/anfsity/skwd-wall?style=for-the-badge)
+![Last Commit](https://img.shields.io/github/last-commit/anfsity/skwd-wall/windows?style=for-the-badge)
 
 </div>
 
-> [!IMPORTANT]
-> Version 1.0.1 dropping tomorrow 21/12, ran out of time this weekend :) Why 1.0.1 and not 1.0.0? Because of AUR versioning.
->
-> There is now a wiki! https://wiki.liixini.com/
-> It opened 5/12 so it is very rough, but it is active work in progress to better document the extremely vast functionality of Skwd-wall.
->
-> Skwd-wall v2 beta is here! It is fully functional and extremely performant - but in beta due to me still adding large features. Keep tuned!
-> Join us on [Discord](https://discord.gg/cgxy8EEVmz) if you want to be part of the steering the direction of the beta, report bugs or just chat :)
->
-> Known issues: The drawing transition has issues with some videos, on NixOS & symlinks.
->
-> Currently I am very busy with work and life in general, but aim to have the next version out before Christmas.
-> Sneak peak of the new functionality (subject-aware transitions, animated Wallpaper Engine previews and a new view mode):
-> 
+A lightweight, GPU-rendered wallpaper picker and manager for Windows, ported from [Skwd-wall v2](https://github.com/liixini/skwd-wall).
 
-https://github.com/user-attachments/assets/e1cf3ac7-558e-4124-8228-2ec876c15f8a
+## Features
 
+- **GPU-rendered transparent overlay** — Hardware-accelerated picker with multiple view modes (**Slices**, **Hex**, **Wall / Grid**, **Sandy**, **Depth**, **Hand**, **Collection**), filtering, sorting, tags, favourites, and colour palette previews. Works cleanly across mixed-DPI multi-monitor setups.
+- **Static wallpapers** — Native Windows wallpaper support with independent per-monitor placement (`fill`, `fit`, `center`, `stretch`, `tile`, `span`), custom background colours, and automatic conversion for formats like `.webp` and `.gif`.
+- **Built-in video wallpapers** — Hardware-accelerated desktop video playback via Windows Media Foundation without requiring Wallpaper Engine, supporting live per-monitor placement updates, audio mute/volume controls, manual pause, and auto-pause when fullscreen or maximized apps are in focus. Plays formats supported by your system codecs (H.264 `.mp4` / `.mkv` / `.mov` out of the box; HEVC / VP9 / AV1 when the corresponding Microsoft Store video extensions are installed).
+- **Optional Wallpaper Engine integration** — Automatically detects installed Wallpaper Engine and Steam Workshop libraries, lets you browse and apply Workshop items alongside local wallpapers, switch seamlessly between static, native video, and Wallpaper Engine wallpapers, and edit live **Scene Properties** inside the picker.
+- **Desktop integration** — System tray menu, single-instance wake, customizable global hotkey (`Ctrl+Win+T` by default), automatic folder watching, copy image/path to clipboard, and Recycle Bin deletion.
 
+## Platform Support & Limitations
 
-### A video is a thousand pictures, so many videos are priceless - Ancient proverb (probably)
+- **Tested on Windows 10 (22H2).** On **Windows 11 24H2+**, the picker overlay, static wallpapers, and Wallpaper Engine integration work via standard Windows APIs, while the built-in native video wallpaper layer has not yet been verified on a Windows 11 24H2+ machine.
+- Wallpapers are unified across Windows virtual desktops (no per-virtual-desktop wallpapers).
+- Linux-only features from upstream (Wayland compositor integrations, desktop shader transitions, playlists/schedules daemon, semantic search, and Steam Workshop auto-unsubscribe) are not available on Windows.
 
-#### View modes for people that like round, straight and everything in between
+## Building from Source
 
-<img width="100%" alt="skwd-wall-view-modes" src="https://github.com/user-attachments/assets/7d47df7b-1f8d-4654-9490-9e184df355e4" />
+### Prerequisites
+- Windows 10 (22H2+) with a DirectX 12 GPU
+- Rust `1.93+` (`x86_64-pc-windows-msvc`) and Visual Studio C++ Build Tools
+- *(Optional)* `ffmpeg` / `ffprobe` in `PATH` as a fallback for generating video thumbnails
 
-#### Extremely fancy transitions, but there's 48 more for those that like anything between this and a crossfade
-<img width="100%" alt="skwd-wall-drawing" src="https://github.com/user-attachments/assets/05e45882-677a-4f40-bf28-02f16a384f2c" />
+### Clone & Build
 
-<img width="50%" alt="skwd-wall-sand-donut" src="https://github.com/user-attachments/assets/700a5599-065d-4961-a5f5-d272c08f0ab7" /><img width="50%" alt="skwd-wall-photo-transitions" src="https://github.com/user-attachments/assets/5c082aa5-d946-4b7d-b613-488ee1afcb64" />
+Place the workspace repositories side by side in the same directory:
 
-#### The hazel brown not hazel enough? Deep dive into any autogenerated colour scheme or use presets
-##### All 50 theme colours can be customised and saved against that wallpaper, so next time you use it it is in fact hazel enough
+```powershell
+mkdir skwd-workspace; cd skwd-workspace
 
-<img width="100%" alt="skwd-wall-colour-studio" src="https://github.com/user-attachments/assets/bf06fd2d-77b2-4acc-b28a-1f4b380c975d" />
+git clone https://github.com/anfsity/skwd-wall.git
+git clone https://github.com/anfsity/skwd-deck.git
+git clone https://github.com/anfsity/skwd-paper.git
+git clone https://github.com/anfsity/skwd-iced-wgpu.git
+git clone https://github.com/liixini/skwd-lens.git
 
-### See most features in under 2 minutes
-https://github.com/user-attachments/assets/46efe308-806d-466d-8834-3052134f00eb
-
-
-
-## What is Skwd-wall?
-> Something so beautiful and aesthetic yet so lightweight to run amazingly on a celeron
-> 
-> You have returned the hope I lost
->
-> \- FutureKismo
-
-> i honestly loved v1. such an amazing piece of kit, and my machine didn't mind running it. but v2 is like going from "family sedan fast" to "ferrari fast"
->
-> \- WanderingAstarael
-
-Skwd-wall is a wallpaper manager for most Linux distros and WM:s that can show Wallpaper Engine scenes (and browse them too!), images and videos and does so much more performant than most wallpaper daemons out there.
-
-We got all the features from changing the layout to right-to-left for languages read that way to letting you put videos in the Niri backdrop (paused unless you're looking, of course), and so much more - if you can think of it for a wallpaper manager chances are high Skwd-wall does it.
-
-So what about that performance claim? Don't take my word for it, I come with charts!
-
-<img width="1500" height="2466" alt="performance" src="https://github.com/user-attachments/assets/34586f27-daa1-4ded-b7cf-20a10bae3874" />
-
-### What does it do besides apply wallpapers? well...
-
-<Details>
-<Summary>What Skwd-wall v2 actually does</Summary>
-
-- Displays images, videos and supported Wallpaper Engine scenes.
-- Has four completely different GPU-rendered pickers: Slices, Geometric, Wall and Sandy. Because why not?
-- Has out of the box colour theming for popular applications including KDE Plasma, but can easily be extended with Matugen scripts.
-- Starts in about 150 ms, stops rendering when idle and exits completely when closed meaning no resources required unless you're switching wallpapers.
-- Includes 44 (I counted them myself!) wallpaper transitions, from normal fades to turning every pixel into sand and firing it through a Möbius strip. The Studio family includes photo cutouts, spinning slats, crop relay, arcade and paper heart transitions, with preset or custom timing.
-- Snapchat filters! ...I mean, quick Photoshop effects that you might want to apply and create new wallpapers from. You can stack several of them on top of each other too.
-- Lets you describe the wallpaper you want using local visual search.
-- Filters enormous libraries by type, Shape, resolution, folder, colour, tags, favourites, metadata and current weather (I'll let you decide how to use the last one).
-- Browses Steam Workshop, Wallhaven, YouTube and Bing Daily from inside the picker.
-- Applies different wallpapers, placement and audio to each display independently.
-- Can lock displays against schedules and random changes.
-- Builds manual or filtered playlists, with shuffle, sequential playback and separate display assignments.
-- Runs absurdly specific schedules using time, date, sunrise, sunset, weather, battery, power and connected displays, combined with full conditional logic using ANY, ALL or OR and nestled groups.
-- Pins wallpapers to individual Niri, Hyprland and KWin workspaces. Configuration only for now so WIP!
-- Derives desktop colours from the wallpaper using Iris, Matugen, Wallust, Pywal, Caelestia, Noctalia, DMS or end-4... yeah um, I went a bit crazy.
-- Includes a theme designer with all 50 Material colour roles, separate dark and light variants, saved palettes and wallpaper profiles. Saved colours carry through to app templates. Wallpaper hover previews are also available.
-- Renders Wallpaper Engine scenes through Vulkan and exposes their switches, sliders and other editable properties.
-- Provides a per-display wallpaper audio mixer for videos and scenes, because wallpapers having audio is important to some people (or so they told me in the github issues) and has a decision engine so that only 1 audio from several identical sources plays at once no matter which you mute or raise the volume on.
-- Shares Vulkan devices and video decoders across displays, pauses idle playback and applies automatic battery limits.
-- Uses dramatically less combined RSS + VRAM in the measured comparison: 345 MiB versus mpvpaper's 1704 MiB for video, and 6 MiB versus a 545 MiB static competitor average excluding awww (which once again is absolutely amazing).
-- Comes with skwd-helm for scripting, history, playlists, audio, event hooks and portable look packs, should clicking wallpapers eventually become too boring for you and you want to automatically change your wallpaper every time you open Overwatch.
-
-</Details>
-
-### What does it work on?
-Skwd-wall has intentional wide support and targets all major distributions, Desktop Environments and Wayland compositors.
-However it does not support GNOME or Linux Mint's Cinnamon (yet!).
-
-## Who is Skwd-wall not for?
-If you're someone that can reasonably name all the wallpapers you have, they're all images and you have one monitor chances are high Skwd-wall is not for you.
-
-But if you're an aspiring wallpaper collector, like the idea of a program that tries to solve every wallpaper and theming problem you might ever have or you're just curious about Skwd-wall you have come to the right place!
-
-## The long story short - Personal motivation and development practices
-This is part of my personal shell Skwd that I have broken out into a standalone component because it was a popular request.
-
-I develop Skwd-wall because I feel most wallpaper selectors are very boring traditional grids, lack filtering options that don't accomodate people like me who have thousands of wallpapers, because video wallpaper daemons were so-so to ??? on the performance side of things and most of all because it is fun!
-
-Note that **I use AI tooling** in my development just like I do in my professional life, however most of the (non-test, ain't no way I'm writing the 1000+ unit, integration and e2e tests that Skwd-wall v2 has manually) code is mine including the stupid decisions.
-
-### Base wallpaper path
-The default is a `Wallpapers` folder inside your desktop's Pictures directory, including localized names such as `Imágenes`. Existing `~/Pictures/Wallpapers` libraries keep their location. You can choose another folder in settings; spaces and non-English names work, and settings open even before you add a wallpaper.
-
-### Download filters
-
-In **Settings > Sources**, expand a source and enable **Show Apply button** to change several download filters before sending one search request. Press **Apply**, or press Enter in the search field, to search with all your changes. Each source has its own choice. The button is hidden by default, so each filter change searches immediately.
-
-Expand **Wallhaven** or **Steam Workshop** to choose the default filters for each new browser session. Changes made while browsing last until the browser closes.
-
-### Compositor-specific examples on how to launch
-Skwd-wall-v2 comes with a .desktop file so you can launch it through your launcher. But should you wish to keybind it, this is how you do that.
-
-```
-# Niri
-Mod+T hotkey-overlay-title="Skwd-wall" { spawn "skwd-wall-v2"; }
-
-# Hyprland
-hl.bind("SUPER + W", hl.dsp.exec_cmd("skwd-wall-v2"))
-
-# KDE Plasma - Use the shortcut app or launch through your launcher
-skwd-wall-v2
+cd skwd-wall
+cargo build --release --bin skwd-wall
 ```
 
-Research how to do this in your specific compositor.
+Run `.\target\release\skwd-wall.exe` to start in the system tray and press `Ctrl+Win+T` to toggle the picker.
 
-## Installation
-### Arch Linux, CachyOS, EndevourOS, Manjaro, Garuda Linux etc.
+## Configuration
 
-<Details>
-<Summary>Arch Linux, CachyOS, EndevourOS, Manjaro, Garuda Linux etc.</Summary>
+| Item | Default Path |
+| --- | --- |
+| Config file | `%APPDATA%\skwd-wall-v2\config.json` |
+| Cache & thumbnails | `%LOCALAPPDATA%\skwd-wall-v2\` |
+| Wallpaper folder | `%USERPROFILE%\Pictures\Wallpapers` |
 
-```sh
-# These are terminal commands!
-# AUR - downloads prebuilt binaries so you don't have to compile a ton of Rust.
-# If you want to compile a ton of rust, simply drop the -bin on the two packages
-yay -S skwd-wall-v2-bin skwd-lens-bin
+Most options can be configured directly inside the in-app **Settings** panel. Windows-specific options in `config.json`:
 
-# Required only if you use KDE Plasma
-yay -S skwd-paper-plasma
-
-# Enable the wallpaper daemon
-systemctl --user daemon-reload
-systemctl --user enable --now skwd-walld.service
-
-# Run using:
-skwd-wall-v2
-```
-
-> **Note:** `yay` is an AUR helper. If you don't have it, install it or use another helper like `paru`.
-
-</Details>
-
-### NixOS
-
-<Details>
-<Summary>NixOS</Summary>
-
-<Details>
-<Summary>Imperative Installation</Summary>
-
-```
-# Enable flakes if you don't already use them
-nix --extra-experimental-features 'nix-command flakes'
-
-# Install
-nix profile install github:liixini/skwd-wall/nix#default
-
-# If you're using KDE Plasma you need the KDE Plasma plugin
-nix profile install github:liixini/skwd-wall/nix#skwd-paper-plasma
-
-# Optional Steam Client Workshop support for downloading Wallpaper Engine items without Steamcmd
-nix profile install github:liixini/skwd-wall/nix#skwd-deck-steamworks
-
-# run with (or put in a keybind, convenient script... up to you)...
-skwd-wall-v2
-```
-
-</Details>
-
-<Details>
-<Summary>Declarative Installation provided by HomieDerPrakti</Summary>
-
-This assumes a basic layout that looks like this:
-```
-.
-├── configuration.nix
-└── flake.nix
-```
-If you don't have a `flake.nix` and don't understand what it does, consider researching about nix flakes first, or using the imperative installation method.
-
-```nix
-# Enable flakes if you don't already use them
-## configuration.nix
-nix.settings.experimental-features = [
-  "nix-command"
-  "flakes"
-];
-
-# Add the input to flake.nix
-## flake.nix
+```jsonc
 {
-  description = "Example flake";
-  inputs = {
-    nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
-    skwd-wall = {
-      url = "github:liixini/skwd-wall/nix";
-    };
-  };
-  outputs = inputs@{ nixpkgs, ... }:
-  {
-    nixosConfigurations = {
-      # adjust to your actual hostname
-      hostname = nixpkgs.lib.nixosSystem {
-        system = "x86_64-linux";
-        specialArgs = {
-          inherit inputs;
-        };
-        modules = [ ./configuration.nix ];
-      };
-    };
-  };
-}
-
-# Install
-## configuration.nix
-{ inputs, pkgs, ... }:
-let
-  skwd-wall = inputs.skwd-wall.programs.${pkgs.stdenv.hostPlatform.system}.default;
-  skwd-paper-plasma = inputs.skwd-wall.programs.${pkgs.stdenv.hostPlatform.system}.skwd-paper-plasma;
-in
-{
-  # import the NixOS Module if you're using it
-  imports = [
-    inputs.skwd-wall.nixosModules.default
-  ];
-  environment.systemPacakges = with pkgs; [
-    skwd-wall
-    # If you're using KDE Plasma, you also need the KDE Plasma plugin
-    skwd-paper-plasma
-  ];
-
-  # If you use the module, you don't need to add the packages to environment.systemPacakges
-  services.skwd-deck = {
-    # enable the systemd service
-    enable = true;
-    extraPackages = [
-      # If you're using KDE Plasma, you also need the KDE Plasma plugin
-      skwd-paper-plasma
-    ];
-  };
-}
-
-# run with (or put in a keybind, convenient script... up to you)...
-skwd-wall-v2
-```
-
-</Details>
-</Details>
-</Details>
-
-### Fedora, Nobara etc.
-
-<Details>
-<Summary>Fedora, Nobara etc.</Summary>
-
-```sh
-# These are terminal commands!
-# COPR
-sudo dnf install dnf-plugins-core
-sudo dnf copr enable piixini/skwd-wall-v2
-sudo dnf install skwd-wall-v2 skwd-lens
-
-# Required only if you use KDE Plasma
-sudo dnf install skwd-paper-plasma
-
-# Enable the wallpaper daemon
-systemctl --user daemon-reload
-systemctl --user enable --now skwd-walld.service
-
-# Run using:
-skwd-wall-v2
-```
-
-</Details>
-
-### Bazzite KDE Plasma
-
-<Details>
-<Summary>Bazzite KDE Plasma</Summary>
-
-```sh
-# These are terminal commands!
-# COPR
-sudo dnf5 copr enable piixini/skwd-wall-v2 &&
-sudo rpm-ostree install \
-  skwd-wall-v2 skwd-deck skwd-paper \
-  skwd-lens skwd-lens-model skwd-paper-plasma
-
-# Reboot!
-reboot
-
-# Install the daemon that keeps wallpapers applied on reboot etc.
-systemctl --user daemon-reload
-systemctl --user enable --now skwd-walld.service
-
-# Run using the below command, or keybind it or search for skwd-wall in your app launcher:
-skwd-wall-v2
-```
-
-</Details>
-
-### Debian, Ubuntu, Linux Mint etc - WIP
-
-<Details>
-<Summary>Debian-based</Summary>
-
-Debian binaries (.deb) are now part of the build, but I am in the progress of setting up a repository for easy updates.
-
-</Details>
-
-### Void Linux
-
-<Details>
-<Summary>Void Linux</Summary>
-
-[SirOtter0 is maintaining a separate port of Skwd-wall v2 for Void Linux](https://github.com/SirOtter0/skwd-void-repo/blob/main/docs/INSTALLATION.md)
-
-</Details>
-
-Open the wallpaper mixer directly from a launcher or keybinding:
-
-```sh
-skwd-wall-v2 --mixer
-```
-
-This starts Wall on the mixer screen, or opens the mixer in the running instance.
-
-## Compositor-specific tweaks
-
-### Niri overview wallpaper
-
-In **Settings > Playback > Video**, set **Wallpaper layer** to **Background**, then add this to your Niri configuration:
-
-```kdl
-layer-rule {
-    match namespace="^skwd-paper-backdrop$"
-    place-within-backdrop true
+  "windows": {
+    "hotkey": "Ctrl+Win+T",
+    // Optional: set manually if Wallpaper Engine is in a custom location
+    // (can also be overridden via the SKWD_WALL_WE_EXE environment variable)
+    "wallpaperEngineExe": "C:\\Program Files (x86)\\Steam\\steamapps\\common\\wallpaper_engine\\wallpaper64.exe"
+  },
+  "library": {
+    "folders": [
+      "C:\\Users\\You\\Pictures\\Wallpapers"
+    ]
+  },
+  "display": {
+    "fillMode": "fill",
+    "fillColor": "#000000",
+    "fillModes": {
+      "DISPLAY1": "fit",
+      "DISPLAY2": "fill"
+    }
+  },
+  "features": {
+    "steam": true
+  }
 }
 ```
 
-Choose **Stationary wallpaper** in the Niri integration to keep one wallpaper behind all
-workspaces and apply blur and dimming only while overview is open. This mode follows the
-current wallpaper and uses the default video renderer. Existing separate-backdrop settings
-are kept when switching modes. Add the layer rule below. Merge the `layout` and `overview`
-settings into your existing blocks; Niri does not accept duplicate blocks.
+## Upstream & Acknowledgements
 
-Images, videos, and Wallpaper Engine scenes have separate blur toggles and radii.
-Image blur is on by default; video and scene blur are off by default. Explicitly
-saved blur settings from older versions are retained for all three types.
-
-```kdl
-layer-rule {
-    match namespace="^skwd-paper-stationary$"
-    place-within-backdrop true
-}
-layout {
-    background-color "transparent"
-}
-overview {
-    workspace-shadow { off; }
-}
-```
-
-
-In separate-backdrop mode, enable **Animate only in Niri overview** to pause the active wallpaper while the overview is closed. Stationary mode ignores this setting and keeps its saved value when you switch back. Manual, process, and fullscreen pause rules still apply when it opens. The separate `overviewBackdrop` option keeps its existing behaviour.
-
-### KDE Plasma
-<Details>
-<Summary>KDE Plasma fixes and tweaks</Summary>
-
-If you are using KDE Plasma you need the skwd-paper-plasma plugin.
-Why do you ask? Because KDE Plasma controls the background layer, so we need to also be KDE Plasma hence the plugin.
-You can find the plugin [here](https://github.com/liixini/skwd-paper-plasma) or you can install it through COPR or AUR.
-
-</Details>
-
-## Optional - Steamcmd or Steam Client
-To retrieve wallpapers from Wallpaper Engine you have two options.
-
-Skwd-wall can use [Steamcmd](https://developer.valvesoftware.com/wiki/SteamCMD) or we can use your already installed Steam Client and pretend we're Wallpaper Engine. E.g. if you want it to just work with the caveat of opening Steam - use option 2. If you want a robust option that works simply by opening Skwd-wall but requires you acquiring a Steam Web API key, use option 1. Mind you the Steam Client integration is WIP and may not work on all platforms (even though it should).
-
-**API key + steamcmd (recommended):** add a Steam Web API key and set the backend to steamcmd. Browsing and downloads both work, no running Steam needed.
-
-**Steam Client:** install the optional `skwd-deck-steamworks` package and keep native Steam running. The Fedora COPR install does not include this helper. Use SteamCMD if you have not installed the separate companion RPM.
-
-You won't have to interact with Steamcmd more than logging in once so that Skwd-wall can use your logged in Steamcmd to browse the Workshop and download Wallpaper Engine workshop items (wallpapers) for you and Skwd-wall will warn you if your token has expired or needs refreshing (read: you need to log into Steam again).
-
-Skwd-wall **does not** handle any of your Steam credentials - this is all done through Valve's Steamcmd - it simply tries to use Steamcmd and either you're logged in or you're not. This means that I will not be implementing in-app login flows for this - I do not wish to handle any authentication and I leave this solely on the shoulders of Valve.
-
-## Semantic Search
-Skwd-wall uses SigLIP2 8/16 as the default multilingual vision-language encoder. If all of that made you feel like you aren't reading English, essentially SigLIP2 tags pictures in many languages which allows us to retrieve the correct match when you search for "Outono fofo e aconchegante", "cute cozy autumn" or "Süßer gemütlicher Herbst".
-However, SigLIP2 8/16 is a "middle of the road" model chosen for a low footprint, and Skwd-wall supports plugging in more powerful models should you have access to hardware that is suited for it.
-
-Skwd-wall automatically saves indexes any encoder has generated per model, meaning you can use as many as you wish and Skwd-wall will automatically index new wallpapers since your last use of a model.
-
-## Acknowledgements
-Ilyamiro1 for the 250 IQ idea to use duckduckgo to retrieve wallpapers which made me realise wallhaven.cc & Steam have API:s for similar functionality.
-Also for implementing my ideas of parallelogram animations and colour sorting in his wallpaper selector - just happy people like my whacky ideas.
-
-Horizon0427 for his [excellent hexagon wallpaper selector](https://github.com/Horizon0427/Arch-Config) from which I designed my hexagon style presentation entirely, with added animations and other features.
-
-Happyzxzxz for showing me the Nix wizard way to do NixOS things.
-
-Harman1307 for [Iris](https://github.com/Harman1307/iris) which I have reimplemented in large parts and extended.
-
-Achno for [Gowall](https://github.com/Achno/gowall) which I have reimplemented using Rust and similarly extended.
-
-InioX for [Matugen](https://github.com/InioX/matugen) that powers a lot of the WIP bridges between Pywal et. al. that I'm building.
-
-Kian Blakey for [Pibble](https://github.com/kianblakley/pibble) which the view mode Depth is heavily based on.
+- Based on **[Skwd-wall](https://github.com/liixini/skwd-wall)** by [liixini](https://github.com/liixini). For Linux / Wayland installation and documentation, see the upstream repository and [wiki.liixini.com](https://wiki.liixini.com/).
+- Upstream inspirations and credits: Ilyamiro1, Horizon0427 ([Arch-Config](https://github.com/Horizon0427/Arch-Config)), Happyzxzxz, Harman1307 ([Iris](https://github.com/Harman1307/iris)), Achno ([Gowall](https://github.com/Achno/gowall)), InioX ([Matugen](https://github.com/InioX/matugen)), and Kian Blakey ([Pibble](https://github.com/kianblakley/pibble)).
