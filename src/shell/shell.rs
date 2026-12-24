@@ -439,6 +439,36 @@ pub fn reload_windows_hotkey() {
 pub fn reload_windows_hotkey() {}
 
 #[cfg(target_os = "windows")]
+pub fn refresh_windows_tray() {
+    super::windows_tray::refresh_tray();
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn refresh_windows_tray() {}
+
+#[cfg(target_os = "windows")]
+#[cfg_attr(test, allow(dead_code))]
+pub fn windows_autostart_enabled() -> bool {
+    super::windows_autostart::is_autostart_enabled()
+}
+
+#[cfg(not(target_os = "windows"))]
+#[cfg_attr(test, allow(dead_code))]
+pub fn windows_autostart_enabled() -> bool {
+    false
+}
+
+#[cfg(target_os = "windows")]
+pub fn set_windows_autostart(enabled: bool) -> Result<(), String> {
+    super::windows_autostart::set_autostart_enabled(enabled)
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn set_windows_autostart(_enabled: bool) -> Result<(), String> {
+    Ok(())
+}
+
+#[cfg(target_os = "windows")]
 pub fn cleanup_on_exit() {
     crate::infrastructure::windows::shutdown_video_wallpaper();
     super::windows_tray::cleanup_tray();

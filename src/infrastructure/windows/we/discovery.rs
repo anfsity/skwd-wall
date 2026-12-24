@@ -7,7 +7,7 @@ use windows::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_SZ, RegGetV
 use windows::core::w;
 
 const WE_APP_ID: &str = "431960";
-const WE_EXE_CONFIG_KEY: &str = "windows.wallpaperEngineExe";
+const WE_EXE_CONFIG_KEY: &str = skwd_config::keys::windows::WALLPAPER_ENGINE_EXE;
 const FALLBACK_STEAM_ROOTS: &[&str] = &[
     r"C:\Program Files (x86)\Steam",
     r"C:\Program Files\Steam",

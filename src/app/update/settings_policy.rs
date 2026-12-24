@@ -67,6 +67,7 @@ pub(in crate::app) fn flush_staged(app: &mut App) {
     app.config.ensure_selector_enabled();
     normalize_picker_frame(app);
     app.config.persist();
+    crate::shell::reload_windows_hotkey();
     if app.panels.settings.we_dirty {
         app.panels.settings.we_dirty = false;
         app.daemon.client.call("wall.reload_we", json!({}));
@@ -159,6 +160,9 @@ fn mark_deferred_reload(app: &mut App, path: &str) {
 }
 
 fn reload_now(app: &mut App, path: &str) {
+    if path == skwd_config::keys::windows::HOTKEY {
+        crate::shell::reload_windows_hotkey();
+    }
     if requires_we_reload(path) {
         app.daemon.client.call("wall.reload_we", json!({}));
     }
@@ -202,6 +206,7 @@ fn sync_picker_runtime(app: &mut App, path: &str) {
         let previous = crate::i18n::active_script();
         crate::i18n::set_language(&app.config.str_path(path));
         crate::shell::reload_ui_font(previous);
+        crate::shell::refresh_windows_tray();
         app.chrome.bar.cache.clear();
         app.panels.settings.search_results.clear();
         app.retick();

@@ -207,21 +207,47 @@ fn normalized_locale(raw: &str) -> Option<&'static str> {
     LANGUAGES.iter().find(|language| language.prefix == prefix).map(|language| language.tag)
 }
 
+#[cfg(test)]
 fn selected_locale(values: [Option<&str>; 5]) -> &'static str {
+    selected_locale_with_fallback(values, None)
+}
+
+fn selected_locale_with_fallback(
+    values: [Option<&str>; 5],
+    os_fallback: Option<&str>,
+) -> &'static str {
     let [explicit, all, messages, lang, languages] =
         values.map(|value| value.map(str::trim).filter(|value| !value.is_empty()));
     if let Some(explicit) = explicit {
         return normalized_locale(explicit).unwrap_or("en-US");
     }
-    let system = all.or(messages).or(lang).unwrap_or("C");
-    let base = system.split(['.', '@']).next().unwrap_or_default();
-    if base.eq_ignore_ascii_case("C") || base.eq_ignore_ascii_case("POSIX") {
-        return "en-US";
+    if let Some(system) = all.or(messages).or(lang) {
+        let base = system.split(['.', '@']).next().unwrap_or_default();
+        if base.eq_ignore_ascii_case("C") || base.eq_ignore_ascii_case("POSIX") {
+            return "en-US";
+        }
+        return languages
+            .and_then(|list| list.split(':').find_map(normalized_locale))
+            .or_else(|| normalized_locale(system))
+            .unwrap_or("en-US");
     }
-    languages
-        .and_then(|list| list.split(':').find_map(normalized_locale))
-        .or_else(|| normalized_locale(system))
-        .unwrap_or("en-US")
+    os_fallback.and_then(normalized_locale).unwrap_or("en-US")
+}
+
+#[cfg(target_os = "windows")]
+fn windows_user_locale() -> Option<String> {
+    use windows::Win32::Globalization::GetUserDefaultLocaleName;
+
+    const LOCALE_NAME_MAX_LENGTH: usize = 85;
+    let mut buf = [0u16; LOCALE_NAME_MAX_LENGTH];
+    let len = unsafe { GetUserDefaultLocaleName(&mut buf) };
+    if len <= 1 {
+        return None;
+    }
+    let slice = &buf[..(len as usize - 1).min(buf.len())];
+    let end = slice.iter().position(|&c| c == 0).unwrap_or(slice.len());
+    let tag = String::from_utf16_lossy(&slice[..end]);
+    (!tag.trim().is_empty()).then_some(tag)
 }
 
 fn format_message(bundle: &Bundle, key: &str, args: Option<&FluentArgs<'_>>) -> String {
@@ -250,7 +276,14 @@ pub fn with_language<T>(requested: &str, body: impl FnOnce() -> T) -> T {
 static AUTOMATIC: LazyLock<u8> = LazyLock::new(|| {
     let vars = ["SKWD_WALL_LOCALE", "LC_ALL", "LC_MESSAGES", "LANG", "LANGUAGE"]
         .map(|key| std::env::var(key).ok());
-    language_index(selected_locale(vars.each_ref().map(|value| value.as_deref())))
+    #[cfg(target_os = "windows")]
+    let os_locale = windows_user_locale();
+    #[cfg(not(target_os = "windows"))]
+    let os_locale: Option<String> = None;
+    language_index(selected_locale_with_fallback(
+        vars.each_ref().map(|value| value.as_deref()),
+        os_locale.as_deref(),
+    ))
 });
 static CATALOGS: [OnceLock<Catalog>; LANGUAGES.len()] =
     [const { OnceLock::new() }; LANGUAGES.len()];

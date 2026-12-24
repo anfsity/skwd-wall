@@ -66,6 +66,7 @@ pub enum ActionId {
     OpenThemeDesigner,
     ChooseRunningProcess,
     PixivLogin,
+    SetWindowsAutostart(bool),
     GenerateBugReport,
     ResetKeybinds,
     SetNavKeys(crate::domain::input::NavKeys),
@@ -85,6 +86,7 @@ impl ActionId {
             Self::SetAppTheme(index, _) => Self::SetAppTheme(*index, false),
             Self::CopyProfileCommand(index, _) => Self::CopyProfileCommand(*index, false),
             Self::FollowOutdoors(_) => Self::FollowOutdoors(false),
+            Self::SetWindowsAutostart(_) => Self::SetWindowsAutostart(false),
             other => other.clone(),
         }
     }

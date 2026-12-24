@@ -43,12 +43,13 @@ use windows::core::{HSTRING, PCWSTR};
 const MUTEX_NAME: &str = "Local\\skwd-wall-v2.single-instance";
 const CONTROL_CLASS: &str = "SkwdWallV2ControlWindow";
 const DEFAULT_HOTKEY: &str = "ctrl+win+t";
-const CONFIG_HOTKEY_PATH: &str = "windows.hotkey";
+const CONFIG_HOTKEY_PATH: &str = skwd_config::keys::windows::HOTKEY;
 const TRAY_UID: u32 = 1;
 const HOTKEY_ID: i32 = 1;
 const WM_TRAY: u32 = WM_APP + 1;
 const WM_SKWD_TOGGLE: u32 = WM_APP + 2;
 const WM_SKWD_RELOAD_HOTKEY: u32 = WM_APP + 3;
+const WM_SKWD_REFRESH_TRAY: u32 = WM_APP + 4;
 const CMD_TOGGLE: usize = 1001;
 const CMD_OPEN_CONFIG: usize = 1002;
 const CMD_QUIT: usize = 1003;
@@ -157,6 +158,14 @@ pub fn reload_hotkey() {
     if raw_hwnd != 0 {
         let hwnd = HWND(raw_hwnd as *mut core::ffi::c_void);
         let _ = unsafe { PostMessageW(hwnd, WM_SKWD_RELOAD_HOTKEY, WPARAM(0), LPARAM(0)) };
+    }
+}
+
+pub fn refresh_tray() {
+    let raw_hwnd = TRAY_HWND.load(Ordering::Acquire);
+    if raw_hwnd != 0 {
+        let hwnd = HWND(raw_hwnd as *mut core::ffi::c_void);
+        let _ = unsafe { PostMessageW(hwnd, WM_SKWD_REFRESH_TRAY, WPARAM(0), LPARAM(0)) };
     }
 }
 
@@ -476,8 +485,10 @@ fn apply_hotkey_registration(hwnd: HWND) -> (Option<String>, bool) {
 
 fn tray_tooltip(label: Option<&str>, registered: bool) -> String {
     match (label, registered) {
-        (Some(key), true) => format!("Skwd-wall ({key})"),
-        (Some(key), false) => format!("Skwd-wall (Hotkey in use: {key})"),
+        (Some(hotkey), true) => crate::i18n::tr_args!("tray-tooltip-hotkey", hotkey => hotkey),
+        (Some(hotkey), false) => {
+            crate::i18n::tr_args!("tray-tooltip-hotkey-in-use", hotkey => hotkey)
+        }
         (None, _) => String::from("Skwd-wall"),
     }
 }
@@ -657,22 +668,23 @@ unsafe fn show_tray_menu(hwnd: HWND) {
         .clone();
     let registered = HOTKEY_REGISTERED.load(Ordering::Relaxed);
     let toggle_label = match (active_label.as_deref(), registered) {
-        (Some(key), true) => format!("Show / Hide Picker ({key})"),
-        _ => String::from("Show / Hide Picker"),
+        (Some(hotkey), true) => crate::i18n::tr_args!("tray-toggle-hotkey", hotkey => hotkey),
+        _ => crate::i18n::tr("tray-toggle").to_string(),
     };
     let toggle_text = HSTRING::from(toggle_label);
     let autostart_enabled = super::windows_autostart::is_autostart_enabled();
     let autostart_flags = MF_STRING | if autostart_enabled { MF_CHECKED } else { MF_UNCHECKED };
-    let autostart_text = HSTRING::from("Start with Windows");
-    let config_text = HSTRING::from("Open Config (config.json)");
-    let logs_text = HSTRING::from("Open Log File (skwd-wall.log)");
-    let quit_text = HSTRING::from("Quit Skwd-wall");
+    let autostart_text = HSTRING::from(crate::i18n::tr("tray-autostart"));
+    let config_text = HSTRING::from(crate::i18n::tr("tray-open-config"));
+    let logs_text = HSTRING::from(crate::i18n::tr("tray-open-logs"));
+    let quit_text = HSTRING::from(crate::i18n::tr("tray-quit"));
     unsafe {
         let _ = AppendMenuW(menu, MF_STRING, CMD_TOGGLE, &toggle_text);
-        if let Some(key) = active_label.as_deref()
+        if let Some(hotkey) = active_label.as_deref()
             && !registered
         {
-            let conflict_text = HSTRING::from(format!("Hotkey in use: {key} (edit windows.hotkey)"));
+            let conflict_text =
+                HSTRING::from(crate::i18n::tr_args!("tray-hotkey-conflict", hotkey => hotkey));
             let _ = AppendMenuW(menu, MF_STRING | MF_GRAYED | MF_DISABLED, 0, &conflict_text);
         }
         let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
@@ -766,6 +778,17 @@ unsafe extern "system" fn control_wnd_proc(
             if tray_resident() {
                 let (label, registered) = apply_hotkey_registration(hwnd);
                 let tip = tray_tooltip(label.as_deref(), registered);
+                unsafe { update_tray_tooltip(hwnd, &tip) };
+            }
+            LRESULT(0)
+        }
+        WM_SKWD_REFRESH_TRAY => {
+            if tray_resident() {
+                let label = ACTIVE_HOTKEY_LABEL
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .clone();
+                let tip = tray_tooltip(label.as_deref(), HOTKEY_REGISTERED.load(Ordering::Relaxed));
                 unsafe { update_tray_tooltip(hwnd, &tip) };
             }
             LRESULT(0)

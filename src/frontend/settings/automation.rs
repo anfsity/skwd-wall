@@ -15,10 +15,10 @@ use super::tabs::{WEATHER_CATEGORIES, WEATHER_QUERIES, take_card, take_control_p
 use super::{ActionId, Control, Form, Group, GroupKind, Look, Note, Row, Section, SectionId};
 
 pub(super) const ROTATION: &str = "settings-section-random-rotation";
-const SCHEDULE: &str = "settings-section-schedule";
-const LOCATION: &str = "settings-automation-location";
+pub(super) const SCHEDULE: &str = "settings-section-schedule";
+pub(super) const LOCATION: &str = "settings-automation-location";
 const STARTUP: &str = "settings-automation-startup";
-const COMMANDS: &str = "settings-automation-commands";
+pub(super) const COMMANDS: &str = "settings-automation-commands";
 const LOCATION_CARD: &str = "settings-section-location-weather";
 const STARTUP_CARD: &str = "settings-section-startup-notifications";
 const BEHAVIOUR_CARD: &str = "settings-section-post-apply-behaviour";

@@ -289,3 +289,38 @@ fn one_owner_each() {
     let split: Vec<_> = owners.windows(2).filter(|pair| pair[0].0 == pair[1].0).collect();
     assert!(split.is_empty(), "{split:?}");
 }
+
+#[test]
+fn windows_hides_linux_only_and_stub_sections() {
+    for hidden in [
+        super::super::wallpapers::PLAY,
+        super::super::wallpapers::MOTION,
+        super::super::wallpapers::AWWW,
+        super::super::wallpapers::DRAWING,
+        super::super::wallpapers::PLASMA,
+        super::super::wallpapers::NIRI,
+        super::super::colours::DESTINATIONS,
+        super::super::colours::OUTPUTS,
+        super::super::colours::SHELLS,
+        super::super::colours::LOCKS,
+        super::super::automation::ROTATION,
+        super::super::automation::SCHEDULE,
+        super::super::automation::LOCATION,
+        super::super::automation::COMMANDS,
+        super::super::system::BUG_REPORT,
+        super::super::system::EFFICIENCY,
+    ] {
+        assert!(is_windows_hidden_section(hidden), "{hidden} should be hidden on Windows");
+    }
+    for visible in [
+        super::super::wallpapers::DISPLAY_LIST,
+        super::super::wallpapers::SOUND,
+        super::super::wallpapers::PAUSE,
+        super::super::colours::ORIGIN,
+        super::super::system::WINDOWS,
+        super::super::system::POWER,
+        super::super::system::LANGUAGE,
+    ] {
+        assert!(!is_windows_hidden_section(visible), "{visible} should stay visible on Windows");
+    }
+}

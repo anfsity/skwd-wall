@@ -1697,7 +1697,7 @@ fn steam_config_fingerprint(config: &Value) -> (bool, String, String, String) {
         skwd_config::steam_enabled(config),
         skwd_config::str_at(config, skwd_config::keys::paths::STEAM, ""),
         skwd_config::str_at(config, skwd_config::keys::paths::STEAM_WORKSHOP, ""),
-        skwd_config::str_at(config, "windows.wallpaperEngineExe", ""),
+        skwd_config::str_at(config, skwd_config::keys::windows::WALLPAPER_ENGINE_EXE, ""),
     )
 }
 

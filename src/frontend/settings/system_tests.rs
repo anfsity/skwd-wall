@@ -280,3 +280,20 @@ fn selectors_change_text() {
         assert_ne!(follow(true), follow(false), "{tag}");
     }
 }
+
+#[test]
+fn windows_section_builds_controls() {
+    crate::i18n::with_language("en-US", || {
+        let section = windows_desktop_section(true);
+        assert_eq!(section.id.key, WINDOWS);
+        assert!(crate::frontend::settings::places::drawn(&section));
+        let paths: Vec<_> = section.rows().filter_map(path).collect();
+        assert_eq!(paths, [keys::windows::HOTKEY, keys::windows::WALLPAPER_ENGINE_EXE]);
+        assert!(section.rows().any(|row| {
+            matches!(
+                row.control,
+                Control::ToggleAction { id: ActionId::SetWindowsAutostart(false), value: true }
+            )
+        }));
+    });
+}

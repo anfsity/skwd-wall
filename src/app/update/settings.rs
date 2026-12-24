@@ -2791,6 +2791,16 @@ pub(super) fn settings_run(app: &mut App, id: ActionId) -> Task<Message> {
                 let _ = sender.try_send(Message::PixivLoginFinished(result));
             });
         }
+        ActionId::SetWindowsAutostart(enabled) => {
+            if let Err(error) = crate::shell::set_windows_autostart(enabled) {
+                app.show_toast(crate::i18n::tr_args!(
+                    "settings-system-windows-autostart-failed",
+                    error => error
+                ));
+            }
+            app.invalidate_settings();
+            app.retick();
+        }
     }
     Task::none()
 }

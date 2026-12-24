@@ -468,6 +468,36 @@ fn locale_environment_respects_overrides_and_message_priority() {
     for (values, expected) in cases {
         assert_eq!(super::selected_locale(values), expected, "{values:?}");
     }
+    assert_eq!(
+        super::selected_locale_with_fallback([None, None, None, None, None], Some("zh-CN")),
+        "zh-CN"
+    );
+    assert_eq!(
+        super::selected_locale_with_fallback([None, None, None, None, None], Some("zh-Hans-CN")),
+        "zh-CN"
+    );
+    assert_eq!(
+        super::selected_locale_with_fallback([None, None, None, None, None], Some("ja-JP")),
+        "ja-JP"
+    );
+    assert_eq!(
+        super::selected_locale_with_fallback([None, None, None, None, None], Some("zh-TW")),
+        "en-US"
+    );
+    assert_eq!(
+        super::selected_locale_with_fallback(
+            [Some("en-US"), None, None, None, None],
+            Some("zh-CN"),
+        ),
+        "en-US"
+    );
+    assert_eq!(
+        super::selected_locale_with_fallback(
+            [None, None, None, Some("ja_JP.UTF-8"), None],
+            Some("zh-CN"),
+        ),
+        "ja-JP"
+    );
 }
 
 #[test]

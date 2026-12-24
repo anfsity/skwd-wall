@@ -8,14 +8,15 @@ use crate::i18n::{SYSTEM_LANGUAGE, text, tr, tr_args};
 use super::category::APP;
 use super::places::{Bind, Choice, PlaceSource, bind, lead, legacy, lone, rows, spoken, switched};
 use super::tabs::{take_card, take_control_paths};
-use super::{Card, Control, Group, GroupKind, Row, Section, SectionId};
+use super::{ActionId, Card, Control, Group, GroupKind, Row, Section, SectionId};
 
+pub(super) const WINDOWS: &str = "settings-system-windows-title";
 pub(super) const POWER: &str = "settings-performance-power-card";
 const GPU: &str = "settings-performance-gpu-label";
 pub(super) const LANGUAGE: &str = "settings-language-choice-label";
-const BUG_REPORT: &str = "settings-system-bug-title";
+pub(super) const BUG_REPORT: &str = "settings-system-bug-title";
 const TRANSFER: &str = "settings-configuration-transfer-card";
-const EFFICIENCY: &str = "settings-section-wallpaper-efficiency";
+pub(super) const EFFICIENCY: &str = "settings-section-wallpaper-efficiency";
 const POOLED: [&str; 3] =
     ["settings-section-power", "settings-section-picker-rendering", EFFICIENCY];
 const LANGUAGE_CARD: &str = "settings-language-card";
@@ -90,6 +91,8 @@ pub(super) fn compose(source: &PlaceSource<'_>) -> Vec<Section> {
             tr("settings-configuration-transfer-card-desc"),
         ),
     ];
+    #[cfg(all(target_os = "windows", not(test)))]
+    sections.insert(0, windows_desktop_section(crate::shell::windows_autostart_enabled()));
     take_control_paths(&mut pool, &super::wallpapers::BORROWED);
     take_card(&mut cards, text(CONTROLS));
     take_card(&mut cards, text(super::layout_place::GENERAL_CARD));
@@ -107,6 +110,52 @@ pub(super) fn compose(source: &PlaceSource<'_>) -> Vec<Section> {
 fn said(mut section: Section, text: &str) -> Section {
     section.say.text = text.to_string();
     section
+}
+
+#[cfg_attr(not(any(target_os = "windows", test)), allow(dead_code))]
+pub(super) fn windows_desktop_section(autostart: bool) -> Section {
+    let hotkey = Row::of(
+        tr("settings-system-windows-hotkey-label").to_string(),
+        tr("settings-system-windows-hotkey-desc").to_string(),
+        Control::TextField {
+            key: keys::windows::HOTKEY.to_string(),
+            path: keys::windows::HOTKEY.to_string(),
+            placeholder: "ctrl+win+t",
+            secret: false,
+        },
+    );
+    let autostart_row = Row::of(
+        tr("settings-system-windows-autostart-label").to_string(),
+        tr("settings-system-windows-autostart-desc").to_string(),
+        Control::ToggleAction {
+            id: ActionId::SetWindowsAutostart(!autostart),
+            value: autostart,
+        },
+    );
+    let we_exe = Row::of(
+        tr("settings-system-windows-we-exe-label").to_string(),
+        tr("settings-system-windows-we-exe-desc").to_string(),
+        Control::TextField {
+            key: keys::windows::WALLPAPER_ENGINE_EXE.to_string(),
+            path: keys::windows::WALLPAPER_ENGINE_EXE.to_string(),
+            placeholder: "wallpaper64.exe",
+            secret: false,
+        },
+    );
+    said(
+        Section {
+            groups: vec![
+                Group::new(GroupKind::Column, None, vec![hotkey, autostart_row]),
+                Group::new(GroupKind::Column, None, vec![we_exe]),
+            ],
+            ..Section::new(
+                SectionId::new(APP, WINDOWS),
+                tr(WINDOWS),
+                tr("settings-system-windows-desc"),
+            )
+        },
+        tr("settings-system-windows-say"),
+    )
 }
 
 fn status(cfg: &dyn SettingsSource) -> (String, String) {

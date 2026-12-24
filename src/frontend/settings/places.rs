@@ -232,24 +232,13 @@ impl PlaceSource<'_> {
 
     pub fn place(&self, key: &str) -> Place {
         let spec = spec(key);
-        #[cfg(all(target_os = "windows", not(test)))]
-        let linux_only = |section: &Section| {
-            matches!(
-                section.id.key,
-                super::wallpapers::NIRI
-                    | super::wallpapers::PLASMA
-                    | super::wallpapers::AWWW
-                    | super::colours::SHELLS
-                    | super::colours::LOCKS
-            )
-        };
         let sections: Vec<Section> = composer(spec.key).map_or_else(Vec::new, |composed| {
             (composed.compose)(self)
                 .into_iter()
                 .filter(|section| {
                     #[cfg(all(target_os = "windows", not(test)))]
                     {
-                        !linux_only(section)
+                        !is_windows_hidden_section(section.id.key)
                     }
                     #[cfg(not(all(target_os = "windows", not(test))))]
                     {
@@ -287,6 +276,29 @@ impl PlaceSource<'_> {
 pub(super) struct Asleep {
     pub row: Row,
     pub wakes: &'static str,
+}
+
+#[cfg_attr(not(any(target_os = "windows", test)), allow(dead_code))]
+pub(super) fn is_windows_hidden_section(key: &str) -> bool {
+    matches!(
+        key,
+        super::wallpapers::PLAY
+            | super::wallpapers::MOTION
+            | super::wallpapers::AWWW
+            | super::wallpapers::DRAWING
+            | super::wallpapers::PLASMA
+            | super::wallpapers::NIRI
+            | super::colours::DESTINATIONS
+            | super::colours::OUTPUTS
+            | super::colours::SHELLS
+            | super::colours::LOCKS
+            | super::automation::ROTATION
+            | super::automation::SCHEDULE
+            | super::automation::LOCATION
+            | super::automation::COMMANDS
+            | super::system::BUG_REPORT
+            | super::system::EFFICIENCY
+    )
 }
 
 fn groups(rows: Vec<Row>) -> Vec<Group> {
