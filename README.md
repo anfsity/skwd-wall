@@ -20,8 +20,8 @@ A lightweight, GPU-rendered wallpaper picker and manager for Windows, ported fro
 - **Static wallpapers** — Native Windows wallpaper support with independent per-monitor placement (`fill`, `fit`, `center`, `stretch`, `tile`, `span`), custom background colours, and automatic conversion for formats like `.webp` and `.gif`.
 - **Built-in video wallpapers** — Hardware-accelerated desktop video playback via Windows Media Foundation without requiring Wallpaper Engine, supporting live per-monitor placement updates, audio mute/volume controls, manual pause, and auto-pause when fullscreen or maximized apps are in focus. Plays formats supported by your system codecs (H.264 `.mp4` / `.mkv` / `.mov` out of the box; HEVC / VP9 / AV1 when the corresponding Microsoft Store video extensions are installed).
 - **Optional Wallpaper Engine & Steam Workshop integration** — Automatically detects installed Wallpaper Engine and local Steam Workshop libraries, lets you switch seamlessly between static, native video, and Wallpaper Engine wallpapers, and edit live **Scene Properties** inside the picker. When `skwd-steam.exe` (built from `skwd-deck`) is placed alongside `skwd-wall.exe` and Steam is running, you can also browse, preview, subscribe/download, and unsubscribe from Steam Workshop items directly in the picker.
-- **Built-in online wallpaper browser** — Search, preview, and download wallpapers directly from **Wallhaven** (including user collections), **Bing Daily**, **Unsplash**, and **Pexels** into your local library.
-- **Desktop integration** — System tray menu (including **Start with Windows** toggle and log/config shortcuts), silent tray launch (`--minimized`), automatic wallpaper restore on startup, single-instance wake, customizable global hotkey (`Ctrl+Win+T` by default), automatic folder watching, copy image/path to clipboard, and Recycle Bin deletion.
+- **Built-in online wallpaper browser** — Search, preview, and download wallpapers directly from **Wallhaven** (including user collections), **Bing Daily**, **Unsplash**, **Pexels**, and **Pixiv** (rankings, search, Following, and Public/Private Bookmarks with one-click browser OAuth PKCE sign-in or manual refresh token) into your local library. Automatically honors `HTTPS_PROXY`/`HTTP_PROXY`/`ALL_PROXY` and the Windows system proxy.
+- **Desktop integration** — Automatic Windows display language detection, localized system tray menu (including **Start with Windows** toggle and log/config shortcuts), silent tray launch (`--minimized`), automatic wallpaper restore on startup, single-instance wake (`--mixer` / `--profile`), in-app **Settings → System → Windows desktop** controls (global hotkey, autostart, and Wallpaper Engine path), automatic folder watching, copy image/path to clipboard, and Recycle Bin deletion.
 
 ## Platform Support & Limitations
 
@@ -60,8 +60,11 @@ cargo build --release --bin skwd-wall
 Run `.\target\release\skwd-wall.exe` directly, or install it to `%LOCALAPPDATA%\Programs\skwd-wall\` with a Start Menu shortcut and login autostart:
 
 ```powershell
-# Install release binary, create Start Menu shortcut, and enable autostart (--minimized)
+# Build incrementally, install release binary + skwd-steam helper, create Start Menu shortcut, and enable autostart (--minimized)
 .\scripts\install-windows.ps1 -Launch
+
+# Reuse existing target\release binaries without running cargo build
+.\scripts\install-windows.ps1 -SkipBuild -Launch
 
 # Uninstall (preserves config and cache unless -PurgeData is passed)
 .\scripts\uninstall-windows.ps1

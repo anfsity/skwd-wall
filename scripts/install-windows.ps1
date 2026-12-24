@@ -3,6 +3,7 @@ param(
     [string]$InstallDir = (Join-Path $env:LOCALAPPDATA 'Programs\skwd-wall'),
     [string]$BinaryPath = '',
     [switch]$Build,
+    [switch]$SkipBuild,
     [bool]$Autostart = $true,
     [switch]$NoShortcut,
     [switch]$Launch
@@ -11,11 +12,13 @@ param(
 $ErrorActionPreference = 'Stop'
 
 $repoRoot = Split-Path -Parent $PSScriptRoot
-if ([string]::IsNullOrWhiteSpace($BinaryPath)) {
+$customBinary = -not [string]::IsNullOrWhiteSpace($BinaryPath)
+if (-not $customBinary) {
     $BinaryPath = Join-Path $repoRoot 'target\release\skwd-wall.exe'
 }
 
-if ($Build -or -not (Test-Path -LiteralPath $BinaryPath)) {
+$shouldBuildWall = $Build -or (-not $SkipBuild -and -not $customBinary) -or (-not (Test-Path -LiteralPath $BinaryPath))
+if ($shouldBuildWall) {
     Write-Host 'Building release binary (cargo build --release --bin skwd-wall)...'
     Push-Location $repoRoot
     try {
@@ -56,7 +59,12 @@ Write-Host "Installed: $installedExe"
 $deckRoot = Join-Path (Split-Path -Parent $repoRoot) 'skwd-deck'
 $steamHelperExe = Join-Path $deckRoot 'target\release\skwd-steam.exe'
 $steamApiDll = Join-Path $deckRoot 'target\release\steam_api64.dll'
-if ((Test-Path -LiteralPath (Join-Path $deckRoot 'Cargo.toml')) -and ($Build -or -not (Test-Path -LiteralPath $steamHelperExe) -or -not (Test-Path -LiteralPath $steamApiDll))) {
+$shouldBuildSteam = (Test-Path -LiteralPath (Join-Path $deckRoot 'Cargo.toml')) -and (
+    $Build -or (-not $SkipBuild -and -not $customBinary) -or
+    (-not (Test-Path -LiteralPath $steamHelperExe)) -or
+    (-not (Test-Path -LiteralPath $steamApiDll))
+)
+if ($shouldBuildSteam) {
     Write-Host 'Building Steam Workshop helper (skwd-steam)...'
     Push-Location $deckRoot
     try {

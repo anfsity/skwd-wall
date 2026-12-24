@@ -30,6 +30,16 @@ if (Test-Path -LiteralPath $runKey) {
     }
 }
 
+$pixivRootKey = 'HKCU:\Software\Classes\pixiv'
+$pixivCmdKey = 'HKCU:\Software\Classes\pixiv\shell\open\command'
+if (Test-Path -LiteralPath $pixivCmdKey) {
+    $cmdDefault = (Get-ItemProperty -LiteralPath $pixivCmdKey -ErrorAction SilentlyContinue).'(default)'
+    if ($cmdDefault -and $cmdDefault.Contains('--pixiv-callback')) {
+        Remove-Item -LiteralPath $pixivRootKey -Recurse -Force
+        Write-Host 'Removed leftover Skwd-wall Pixiv OAuth protocol handler (HKCU\Software\Classes\pixiv)'
+    }
+}
+
 $shortcutPath = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Skwd-wall.lnk'
 if (Test-Path -LiteralPath $shortcutPath) {
     Remove-Item -LiteralPath $shortcutPath -Force
