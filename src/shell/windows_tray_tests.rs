@@ -54,3 +54,35 @@ fn falls_back_to_default_on_invalid_spec() {
         }
     );
 }
+
+#[test]
+fn forwards_mixer_and_profile_commands_via_copydata_helpers() {
+    use crate::infrastructure::runtime::Wake;
+    use windows::Win32::Foundation::LPARAM;
+    use windows::Win32::System::DataExchange::COPYDATASTRUCT;
+
+    let mixer = super::super::shell::startup_control_command(Some("mixer"), None)
+        .expect("mixer command");
+    let profile = super::super::shell::startup_control_command(None, Some("games"))
+        .expect("profile command");
+    assert!(matches!(
+        super::super::shell::parse_control_command(&mixer),
+        Wake::Command(cmd) if cmd == "open mixer"
+    ));
+    assert!(matches!(
+        super::super::shell::parse_control_command(&profile),
+        Wake::Command(cmd) if cmd == "profile games"
+    ));
+
+    let bytes = profile.as_bytes();
+    let cds = COPYDATASTRUCT {
+        dwData: super::COPYDATA_COMMAND_TAG,
+        cbData: bytes.len() as u32,
+        lpData: bytes.as_ptr().cast_mut().cast(),
+    };
+    let decoded = super::decode_copydata_command(LPARAM((&raw const cds) as isize));
+    assert_eq!(decoded.as_deref(), Some(profile.as_str()));
+
+    let bad = COPYDATASTRUCT { dwData: 0xDEAD, ..cds };
+    assert_eq!(super::decode_copydata_command(LPARAM((&raw const bad) as isize)), None);
+}

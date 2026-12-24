@@ -56,15 +56,38 @@ fn parse_args(arguments: Vec<String>) -> Args {
 
 fn log_diag() {
     let cfg = infrastructure::config::Config::load();
-    let socket = std::env::var("SKWD_WALL_V2_SOCK")
-        .unwrap_or_else(|_| wall_proto::socket_path().display().to_string());
     info!("skwd-wall debug mode (metrics on, log=debug)");
-    info!("  socket        = {socket}");
-    info!("  wallpaper_dir = {}", cfg.wallpaper_dir());
-    info!("  cache_dir     = {}", cfg.cache_dir());
-    info!("  monitor       = {}", cfg.main_monitor());
-    for key in ["WAYLAND_DISPLAY", "XDG_RUNTIME_DIR", "SKWD_WALL_V2_CONFIG", "SKWD_WALL_V2_SOCK"] {
-        info!("  env {key} = {}", std::env::var(key).unwrap_or_else(|_| "(unset)".into()));
+    #[cfg(target_os = "windows")]
+    {
+        info!("  config        = {}", skwd_config::config_path().display());
+        info!("  wallpaper_dir = {}", cfg.wallpaper_dir());
+        info!("  cache_dir     = {}", cfg.cache_dir());
+        if let Some(log_path) = skwd_log::log_path("skwd-wall") {
+            info!("  log_file      = {}", log_path.display());
+        }
+        for key in [
+            "SKWD_WALL_V2_CONFIG",
+            "SKWD_WALL_HOTKEY",
+            "SKWD_WALL_WE_EXE",
+            "HTTPS_PROXY",
+            "HTTP_PROXY",
+            "ALL_PROXY",
+        ] {
+            info!("  env {key} = {}", std::env::var(key).unwrap_or_else(|_| "(unset)".into()));
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let socket = std::env::var("SKWD_WALL_V2_SOCK")
+            .unwrap_or_else(|_| wall_proto::socket_path().display().to_string());
+        info!("  socket        = {socket}");
+        info!("  wallpaper_dir = {}", cfg.wallpaper_dir());
+        info!("  cache_dir     = {}", cfg.cache_dir());
+        info!("  monitor       = {}", cfg.main_monitor());
+        for key in ["WAYLAND_DISPLAY", "XDG_RUNTIME_DIR", "SKWD_WALL_V2_CONFIG", "SKWD_WALL_V2_SOCK"]
+        {
+            info!("  env {key} = {}", std::env::var(key).unwrap_or_else(|_| "(unset)".into()));
+        }
     }
 }
 
@@ -90,20 +113,42 @@ fn main() {
     let args = parse_args(arguments);
     infrastructure::runtime::set_debug(args.debug);
     if args.help {
-        println!("skwd-wall-v2 {}", env!("CARGO_PKG_VERSION"));
-        println!(
-            "usage: skwd-wall-v2 [--mixer] [--profile NAME] [--debug] [--version | -V]  (no arguments launches the picker)"
-        );
-        println!("  --mixer  Open the wallpaper mixer directly, including in a running instance.");
-        println!("  --profile NAME  Open the picker in a library profile for this launch only.");
-        println!("control commands delegate to skwd-helm:\n");
-        let _ = std::io::Write::flush(&mut std::io::stdout());
+        #[cfg(target_os = "windows")]
+        {
+            println!("skwd-wall {}", env!("CARGO_PKG_VERSION"));
+            println!(
+                "usage: skwd-wall [--mixer] [--profile NAME] [--minimized | --tray] [--no-tray] [--debug] [--version | -V]"
+            );
+            println!("  --mixer              Open the wallpaper mixer directly, including in a running instance.");
+            println!("  --profile NAME       Open the picker in a library profile for this launch.");
+            println!("  --minimized, --tray  Start minimized in the Windows system tray.");
+            println!("  --no-tray            Run without system tray residency.");
+            println!("  --enable-autostart   Register skwd-wall to launch minimized at Windows sign-in.");
+            println!("  --disable-autostart  Remove the Windows sign-in autostart entry.");
+            println!("  --debug              Enable debug logging and startup diagnostics.");
+            println!("  --version, -V        Print version information and exit.");
+            return;
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            println!("skwd-wall-v2 {}", env!("CARGO_PKG_VERSION"));
+            println!(
+                "usage: skwd-wall-v2 [--mixer] [--profile NAME] [--debug] [--version | -V]  (no arguments launches the picker)"
+            );
+            println!("  --mixer  Open the wallpaper mixer directly, including in a running instance.");
+            println!("  --profile NAME  Open the picker in a library profile for this launch only.");
+            println!("control commands delegate to skwd-helm:\n");
+            let _ = std::io::Write::flush(&mut std::io::stdout());
+        }
     }
     if let Some(code) = helm_compat::try_delegate(&args.arguments) {
         std::process::exit(code);
     }
 
     if args.version {
+        #[cfg(target_os = "windows")]
+        println!("skwd-wall {}", env!("CARGO_PKG_VERSION"));
+        #[cfg(not(target_os = "windows"))]
         println!("skwd-wall-v2 {}", env!("CARGO_PKG_VERSION"));
         return;
     }

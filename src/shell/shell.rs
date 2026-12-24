@@ -322,7 +322,7 @@ pub(super) fn read_control_command(
     attach_reply(wake, conn)
 }
 
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+#[cfg_attr(not(any(target_os = "linux", target_os = "windows")), allow(dead_code))]
 pub(super) fn parse_control_command(raw: &str) -> crate::infrastructure::runtime::Wake {
     let line = raw.lines().next().unwrap_or("").trim();
     if line.is_empty() {
@@ -332,7 +332,7 @@ pub(super) fn parse_control_command(raw: &str) -> crate::infrastructure::runtime
     }
 }
 
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+#[cfg_attr(not(any(target_os = "linux", target_os = "windows")), allow(dead_code))]
 pub(super) fn startup_control_command(
     start: Option<&str>,
     profile: Option<&str>,

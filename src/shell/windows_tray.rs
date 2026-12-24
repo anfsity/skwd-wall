@@ -11,6 +11,7 @@ use windows::Win32::Graphics::Gdi::{
     DeleteObject, GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTOPRIMARY,
     MONITORINFOEXW, MonitorFromPoint,
 };
+use windows::Win32::System::DataExchange::COPYDATASTRUCT;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::CreateMutexW;
 use windows::Win32::UI::HiDpi::{
@@ -31,12 +32,12 @@ use windows::Win32::UI::WindowsAndMessaging::{
     GetMessageW, GetSystemMetrics, HICON, HWND_TOPMOST, ICONINFO, IDI_APPLICATION, LoadIconW,
     MF_CHECKED, MF_DISABLED, MF_GRAYED, MF_SEPARATOR, MF_STRING, MF_UNCHECKED, MSG, PM_NOREMOVE,
     PeekMessageW, PostMessageW,
-    RegisterClassW, RegisterWindowMessageW, SM_CXSCREEN, SM_CYSCREEN, SW_SHOW, SW_SHOWNORMAL,
-    SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_SHOWWINDOW, SetForegroundWindow, SetWindowPos,
-    ShowWindow, TPM_BOTTOMALIGN, TPM_LEFTALIGN,
+    RegisterClassW, RegisterWindowMessageW, SM_CXSCREEN, SM_CYSCREEN, SMTO_ABORTIFHUNG, SW_SHOW,
+    SW_SHOWNORMAL, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_SHOWWINDOW, SendMessageTimeoutW,
+    SetForegroundWindow, SetWindowPos, ShowWindow, TPM_BOTTOMALIGN, TPM_LEFTALIGN,
     TrackPopupMenu, TranslateMessage, WINDOW_EX_STYLE, WINDOW_STYLE, WM_APP, WM_COMMAND,
-    WM_CONTEXTMENU, WM_DESTROY, WM_HOTKEY, WM_LBUTTONDBLCLK, WM_LBUTTONUP, WM_NULL, WM_RBUTTONUP,
-    WNDCLASSW,
+    WM_CONTEXTMENU, WM_COPYDATA, WM_DESTROY, WM_HOTKEY, WM_LBUTTONDBLCLK, WM_LBUTTONUP, WM_NULL,
+    WM_RBUTTONUP, WNDCLASSW,
 };
 use windows::core::{HSTRING, PCWSTR};
 
@@ -50,6 +51,8 @@ const WM_TRAY: u32 = WM_APP + 1;
 const WM_SKWD_TOGGLE: u32 = WM_APP + 2;
 const WM_SKWD_RELOAD_HOTKEY: u32 = WM_APP + 3;
 const WM_SKWD_REFRESH_TRAY: u32 = WM_APP + 4;
+const COPYDATA_COMMAND_TAG: usize = 0x534B_5744;
+const MAX_COPYDATA_BYTES: usize = 4096;
 const CMD_TOGGLE: usize = 1001;
 const CMD_OPEN_CONFIG: usize = 1002;
 const CMD_QUIT: usize = 1003;
@@ -129,7 +132,16 @@ pub fn acquire_single_instance() -> Option<SingleInstanceGuard> {
         if let Ok(existing) = unsafe { FindWindowW(&class, PCWSTR::null()) }
             && !existing.0.is_null()
         {
-            if start_minimized() {
+            let startup = crate::infrastructure::runtime::startup_panel();
+            let profile = crate::infrastructure::runtime::startup_profile();
+            if let Some(command) =
+                super::shell::startup_control_command(startup.as_deref(), profile.as_deref())
+            {
+                send_control_command(existing, &command);
+                log::info!(
+                    "windows single-instance: forwarded startup command to running instance, exiting"
+                );
+            } else if start_minimized() {
                 log::info!("windows single-instance: already running (minimized launch), exiting");
             } else {
                 let _ = unsafe { PostMessageW(existing, WM_SKWD_TOGGLE, WPARAM(0), LPARAM(0)) };
@@ -774,6 +786,16 @@ unsafe extern "system" fn control_wnd_proc(
             send_wake(crate::infrastructure::runtime::Wake::Toggle);
             LRESULT(0)
         }
+        WM_COPYDATA => {
+            if let Some(raw) = decode_copydata_command(lparam) {
+                let wake = super::shell::parse_control_command(&raw);
+                log::info!("windows single-instance command: {wake:?}");
+                send_wake(wake);
+                LRESULT(1)
+            } else {
+                LRESULT(0)
+            }
+        }
         WM_SKWD_RELOAD_HOTKEY => {
             if tray_resident() {
                 let (label, registered) = apply_hotkey_registration(hwnd);
@@ -837,3 +859,43 @@ unsafe extern "system" fn control_wnd_proc(
 #[cfg(test)]
 #[path = "windows_tray_tests.rs"]
 mod tests;
+
+fn send_control_command(target: HWND, command: &str) {
+    let bytes = command.as_bytes();
+    if bytes.is_empty() || bytes.len() > MAX_COPYDATA_BYTES {
+        return;
+    }
+    let cds = COPYDATASTRUCT {
+        dwData: COPYDATA_COMMAND_TAG,
+        cbData: bytes.len() as u32,
+        lpData: bytes.as_ptr().cast_mut().cast(),
+    };
+    let mut ignored = 0usize;
+    unsafe {
+        let _ = SendMessageTimeoutW(
+            target,
+            WM_COPYDATA,
+            WPARAM(0),
+            LPARAM((&raw const cds) as isize),
+            SMTO_ABORTIFHUNG,
+            2000,
+            Some(&raw mut ignored),
+        );
+    }
+}
+
+fn decode_copydata_command(lparam: LPARAM) -> Option<String> {
+    if lparam.0 == 0 {
+        return None;
+    }
+    let cds = unsafe { &*(lparam.0 as *const COPYDATASTRUCT) };
+    if cds.dwData != COPYDATA_COMMAND_TAG || cds.lpData.is_null() {
+        return None;
+    }
+    let len = cds.cbData as usize;
+    if len == 0 || len > MAX_COPYDATA_BYTES {
+        return None;
+    }
+    let bytes = unsafe { core::slice::from_raw_parts(cds.lpData.cast::<u8>(), len) };
+    Some(String::from_utf8_lossy(bytes).into_owned())
+}
