@@ -75,6 +75,7 @@ keybind-source-unsplash = التبديل إلى Unsplash
 keybind-source-pexels = التبديل إلى Pexels
 keybind-source-youtube = التبديل إلى YouTube
 keybind-source-bing = التبديل إلى Bing Daily
+keybind-source-pixiv = التبديل إلى Pixiv
 settings-keybinds-downloads-card = التنزيلات
 settings-keybinds-downloads-card-desc = بدّل المصادر أثناء فتح لوحة التنزيلات.
 settings-keybinds-second-keys-label = مفاتيح التنقل الثانية

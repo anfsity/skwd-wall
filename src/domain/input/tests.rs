@@ -241,6 +241,7 @@ fn scoped_defaults_resolve_by_context() {
         ("4", InputAction::SourcePexels),
         ("5", InputAction::SourceYoutube),
         ("6", InputAction::SourceBing),
+        ("7", InputAction::SourcePixiv),
     ] {
         assert_eq!(char_key(digit, Mods::NONE, DOWNLOADS), Some(action));
         assert_eq!(char_key(digit, Mods::NONE, PICKER), None);

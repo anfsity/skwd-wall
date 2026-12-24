@@ -1,5 +1,5 @@
 settings-sources-other = অন্যান্য উৎস
-settings-sources-other-desc = Unsplash, Pexels, Bing দৈনিক ও YouTube।
+settings-sources-other-desc = Unsplash, Pexels, Pixiv, Bing দৈনিক ও YouTube।
 settings-sources-wallhaven-say = { $top ->
         [yes] নতুন সেশন { $sort } অনুযায়ী { $range } সময়ে সাজায়, অনুপাত { $ratio }, এবং { $categories } দেখায় { $purity } স্তরে।
        *[no] নতুন সেশন { $sort } অনুযায়ী সাজায়, অনুপাত { $ratio }, এবং { $categories } দেখায় { $purity } স্তরে।
@@ -31,6 +31,7 @@ settings-sources-method-steam-hint = skwd-deck-steamworks ও চালু Steam
 settings-sources-method-steamcmd-hint = steamcmd ও একবার লগইন দরকার
 settings-sources-unsplash-hint = unsplash.com/developers থেকে বিনামূল্যে
 settings-sources-pexels-hint = pexels.com/api থেকে বিনামূল্যে
+settings-sources-pixiv-hint = ব্রাউজারে লগইন বা token দিন
 settings-sources-bing-hint = হোমপেজের শেষ 8টি ছবি
 settings-sources-youtube-hint = PATH-এ yt-dlp দরকার
 settings-sources-clip-hint = 0 হলে সব ডাউনলোড হয়
@@ -38,6 +39,7 @@ settings-sources-searching = { $sources }-এ খোঁজা হচ্ছে।
 settings-sources-searching-none = কোনো উৎস খুঁজছে না।
 settings-sources-needs-key = { $key ->
         [access] { " " }{ $source }-এর একটি অ্যাক্সেস কী দরকার।
+        [token] { " " }{ $source }-এর একটি refresh token দরকার।
        *[api] { " " }{ $source }-এর একটি API কী দরকার।
     }
 settings-sources-off = { $count ->

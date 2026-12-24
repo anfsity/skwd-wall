@@ -70,6 +70,9 @@ fn log_diag() {
 
 fn main() {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
+    if let Some(code) = infrastructure::pixiv_auth::try_handle_cli_callback(&arguments) {
+        std::process::exit(code);
+    }
     if let Some(result) = infrastructure::clipboard::try_serve(&arguments) {
         if let Err(err) = result {
             eprintln!("{err}");

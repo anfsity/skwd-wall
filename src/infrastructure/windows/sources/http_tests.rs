@@ -7,6 +7,8 @@ fn validates_allowed_source_hosts_and_blocks_private_urls() {
     assert!(require_source("bing", "https://www.bing.com/th?id=OHR.Test_UHD.jpg").is_ok());
     assert!(require_source("unsplash", "https://images.unsplash.com/photo-123").is_ok());
     assert!(require_source("pexels", "https://images.pexels.com/photos/1/pexels.jpeg").is_ok());
+    assert!(require_source("pixiv", "https://i.pximg.net/img-original/img/12345_p0.png").is_ok());
+    assert!(require_source("pixiv", "https://evil.example.com/12345_p0.png").is_err());
 
     assert!(require_source("wallhaven", "https://evil.example.com/a.jpg").is_err());
     assert!(require_source("wallhaven", "http://127.0.0.1/secret.jpg").is_err());

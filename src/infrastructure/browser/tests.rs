@@ -139,12 +139,17 @@ fn provider_search_encoding() {
         source: Source::Unsplash,
         query: String::from("misty forest"),
         page: 4,
+        cursor: String::new(),
         max_duration: 0,
         order_by: String::from("latest"),
         orientation: String::from("landscape"),
         size: String::new(),
         color: String::from("green"),
         content_filter: String::from("high"),
+        mode: String::new(),
+        sort: String::new(),
+        restrict: String::new(),
+        hide_ai: true,
     }));
     assert_eq!(unsplash.method, "source.list");
     assert_eq!(unsplash.params["order_by"], "latest");
@@ -156,16 +161,47 @@ fn provider_search_encoding() {
         source: Source::Pexels,
         query: String::from("city"),
         page: 1,
+        cursor: String::new(),
         max_duration: 0,
         order_by: String::new(),
         orientation: String::from("portrait"),
         size: String::from("large"),
         color: String::from("blue"),
         content_filter: String::new(),
+        mode: String::new(),
+        sort: String::new(),
+        restrict: String::new(),
+        hide_ai: true,
     }));
     assert_eq!(pexels.params["orientation"], "portrait");
     assert_eq!(pexels.params["size"], "large");
     assert_eq!(pexels.params["color"], "blue");
+
+    let pixiv = encode_search(&SearchRequest::Catalog(CatalogSearch {
+        source: Source::Pixiv,
+        query: String::from("sunset"),
+        page: 2,
+        cursor: String::from("https://app-api.pixiv.net/v1/search/illust?offset=30"),
+        max_duration: 0,
+        order_by: String::new(),
+        orientation: String::from("landscape"),
+        size: String::new(),
+        color: String::new(),
+        content_filter: String::from("sfw"),
+        mode: String::from("bookmarks"),
+        sort: String::from("popular_desc"),
+        restrict: String::from("private"),
+        hide_ai: true,
+    }));
+    assert_eq!(pixiv.method, "source.list");
+    assert_eq!(pixiv.params["source"], "pixiv");
+    assert_eq!(pixiv.params["mode"], "bookmarks");
+    assert_eq!(pixiv.params["sort"], "popular_desc");
+    assert_eq!(pixiv.params["restrict"], "private");
+    assert_eq!(pixiv.params["orientation"], "landscape");
+    assert_eq!(pixiv.params["content_filter"], "sfw");
+    assert_eq!(pixiv.params["hide_ai"], true);
+    assert_eq!(pixiv.params["cursor"], "https://app-api.pixiv.net/v1/search/illust?offset=30");
 }
 
 #[test]
@@ -223,7 +259,8 @@ fn source_availability_gates() {
         "features": {"steam": false},
         "sources": {
             "unsplash": {"enabled": true, "accessKey": ""},
-            "pexels": {"enabled": true, "apiKey": "key"}
+            "pexels": {"enabled": true, "apiKey": "key"},
+            "pixiv": {"enabled": true, "refreshToken": ""}
         }
     }));
     let availability = source_availability(&config, None);
@@ -238,6 +275,10 @@ fn source_availability_gates() {
         Some(crate::contracts::browser::SourceUnavailableReason::MissingCredentials)
     );
     assert_eq!(get(Source::Pexels).unavailable, None);
+    assert_eq!(
+        get(Source::Pixiv).unavailable,
+        Some(crate::contracts::browser::SourceUnavailableReason::MissingCredentials)
+    );
 }
 
 #[test]

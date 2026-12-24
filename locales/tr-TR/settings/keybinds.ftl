@@ -75,6 +75,7 @@ keybind-source-unsplash = Unsplash'e geç
 keybind-source-pexels = Pexels'e geç
 keybind-source-youtube = YouTube'a geç
 keybind-source-bing = Bing günlük'e geç
+keybind-source-pixiv = Pixiv'e geç
 settings-keybinds-downloads-card = İndirmeler
 settings-keybinds-downloads-card-desc = İndirme paneli açıkken kaynakları değiştirin.
 settings-keybinds-second-keys-label = İkinci gezinme tuşları

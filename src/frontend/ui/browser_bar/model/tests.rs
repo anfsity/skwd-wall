@@ -74,3 +74,31 @@ fn compact_reflow_mirrors_in_rail() {
         }
     }
 }
+
+#[test]
+fn pixiv_bookmarks_and_search_states_fit_rail() {
+    let max_width = 254.0;
+    let mut bookmarks = Browser::new(Source::Pixiv);
+    bookmarks.request.catalog.pixiv.mode = String::from("bookmarks");
+    let items = browser_bar_items_compact(&bookmarks, 1.0, max_width);
+    assert!(
+        items.iter().any(|(_, act)| matches!(
+            act,
+            super::types::BrowserAct::CatalogFilter("pixiv-restrict", val) if val == "private"
+        )),
+        "bookmarks mode exposes public/private toggle"
+    );
+    assert!(items.iter().all(|(item, _)| item.x >= 0.0 && item.x + item.w <= max_width + 0.01));
+
+    let mut searching = Browser::new(Source::Pixiv);
+    searching.request.query = String::from("landscape");
+    let items = browser_bar_items_compact(&searching, 1.0, max_width);
+    assert!(
+        items.iter().any(|(_, act)| matches!(
+            act,
+            super::types::BrowserAct::CatalogFilter("pixiv-sort", val) if val == "popular_desc"
+        )),
+        "search query exposes Pixiv sort options"
+    );
+    assert!(items.iter().all(|(item, _)| item.x >= 0.0 && item.x + item.w <= max_width + 0.01));
+}

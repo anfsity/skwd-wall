@@ -6,6 +6,7 @@ pub enum Source {
     Pexels,
     Youtube,
     Bing,
+    Pixiv,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -29,8 +30,15 @@ pub enum SourceUnavailableReason {
 }
 
 impl Source {
-    pub const ALL: [Self; 6] =
-        [Self::Wallhaven, Self::Steam, Self::Unsplash, Self::Pexels, Self::Youtube, Self::Bing];
+    pub const ALL: [Self; 7] = [
+        Self::Wallhaven,
+        Self::Steam,
+        Self::Unsplash,
+        Self::Pexels,
+        Self::Youtube,
+        Self::Bing,
+        Self::Pixiv,
+    ];
 
     pub const fn label(self) -> &'static str {
         match self {
@@ -40,6 +48,7 @@ impl Source {
             Self::Pexels => "Pexels",
             Self::Youtube => "YouTube",
             Self::Bing => "Bing Daily",
+            Self::Pixiv => "Pixiv",
         }
     }
 
@@ -51,6 +60,7 @@ impl Source {
             Self::Pexels => "pexels",
             Self::Youtube => "youtube",
             Self::Bing => "bing",
+            Self::Pixiv => "pixiv",
         }
     }
 

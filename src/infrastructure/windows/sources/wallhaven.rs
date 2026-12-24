@@ -320,7 +320,7 @@ pub(in crate::infrastructure::windows) fn download(
                     }
                 }
                 let policy = |u: &str| require_source("wallhaven", u);
-                fetch_image_atomic(&url_owned, &dest, MAX_DOWNLOAD_BYTES, &policy)
+                fetch_image_atomic(&url_owned, &dest, MAX_DOWNLOAD_BYTES, None, &policy)
             })();
             match result {
                 Ok(()) => publish_download_event(

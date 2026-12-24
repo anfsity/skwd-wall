@@ -81,7 +81,7 @@ fn nested_source_controls_match() {
     let cfg = FakeSettingsSource::default();
     for query in ["show apply button", "SHOW APPLY BUTTON", "Show Apply button"] {
         let results = find(query, &cfg);
-        assert_eq!(results.len(), 5, "{query}");
+        assert_eq!(results.len(), 6, "{query}");
         assert!(results.iter().all(|result| result.tab == "sources"));
     }
 }

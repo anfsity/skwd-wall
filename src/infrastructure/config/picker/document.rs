@@ -357,6 +357,7 @@ impl Config {
             Source::Steam => sources::STEAM_SHOW_APPLY_BUTTON,
             Source::Unsplash => sources::UNSPLASH_SHOW_APPLY_BUTTON,
             Source::Pexels => sources::PEXELS_SHOW_APPLY_BUTTON,
+            Source::Pixiv => sources::PIXIV_SHOW_APPLY_BUTTON,
             Source::Youtube => sources::YOUTUBE_SHOW_APPLY_BUTTON,
             Source::Bing => return false,
         };

@@ -2783,7 +2783,46 @@ pub(super) fn settings_run(app: &mut App, id: ActionId) -> Task<Message> {
         }
         ActionId::ResetSetting(change) => return super::settings_home::reset(app, &change),
         ActionId::ResetEverything => return super::settings_home::reset_everything(app),
+        ActionId::PixivLogin => {
+            app.show_toast(crate::i18n::tr("settings-sources-pixiv-login-started"));
+            app.retick();
+            return iced_runtime::task::blocking(|mut sender| {
+                let result = crate::infrastructure::pixiv_auth::begin_login();
+                let _ = sender.try_send(Message::PixivLoginFinished(result));
+            });
+        }
     }
+    Task::none()
+}
+
+pub(super) fn pixiv_login_finished(
+    app: &mut App,
+    result: Result<String, String>,
+) -> Task<Message> {
+    match result {
+        Ok(refresh_token) => {
+            super::settings_policy::save_value(
+                app,
+                skwd_config::keys::sources::PIXIV_REFRESH_TOKEN,
+                &json!(refresh_token),
+            );
+            super::settings_policy::save_value(
+                app,
+                skwd_config::keys::sources::PIXIV_ENABLED,
+                &json!(true),
+            );
+            app.init_settings_inputs();
+            app.invalidate_settings();
+            app.show_toast(crate::i18n::tr("settings-sources-pixiv-login-done"));
+        }
+        Err(error) => {
+            app.show_toast(crate::i18n::tr_args!(
+                "settings-sources-pixiv-login-failed",
+                error => error
+            ));
+        }
+    }
+    app.retick();
     Task::none()
 }
 

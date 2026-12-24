@@ -1,5 +1,5 @@
 settings-sources-other = 其他来源
-settings-sources-other-desc = Unsplash、Pexels、必应每日图片和 YouTube。
+settings-sources-other-desc = Unsplash、Pexels、Pixiv、必应每日图片和 YouTube。
 settings-sources-wallhaven-say = { $top ->
         [yes] 新会话按 { $sort } 排序，时间 { $range }，比例 { $ratio }，显示 { $categories }，内容 { $purity }。
        *[no] 新会话按 { $sort } 排序，比例 { $ratio }，显示 { $categories }，内容 { $purity }。
@@ -31,6 +31,7 @@ settings-sources-method-steam-hint = 需要 skwd-deck-steamworks 并运行 Steam
 settings-sources-method-steamcmd-hint = 需要 steamcmd 和一次性登录
 settings-sources-unsplash-hint = 在 unsplash.com/developers 免费获取
 settings-sources-pexels-hint = 在 pexels.com/api 免费获取
+settings-sources-pixiv-hint = 使用浏览器登录或输入 token
 settings-sources-bing-hint = 最近 8 张首页图片
 settings-sources-youtube-hint = 需要 PATH 中有 yt-dlp
 settings-sources-clip-hint = 0 表示下载全部
@@ -38,6 +39,7 @@ settings-sources-searching = 正在搜索 { $sources }。
 settings-sources-searching-none = 没有来源在搜索。
 settings-sources-needs-key = { $key ->
         [access] { $source } 需要访问密钥。
+        [token] { $source } 需要 refresh token。
        *[api] { $source } 需要 API 密钥。
     }
 settings-sources-off = { $count ->

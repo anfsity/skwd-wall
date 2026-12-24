@@ -103,6 +103,17 @@ fn encode_catalog_search(request: &CatalogSearch) -> RpcCall {
             params["size"] = json!(request.size);
             params["color"] = json!(request.color);
         }
+        Source::Pixiv => {
+            if !request.cursor.is_empty() {
+                params["cursor"] = json!(request.cursor);
+            }
+            params["mode"] = json!(request.mode);
+            params["sort"] = json!(request.sort);
+            params["restrict"] = json!(request.restrict);
+            params["orientation"] = json!(request.orientation);
+            params["content_filter"] = json!(request.content_filter);
+            params["hide_ai"] = json!(request.hide_ai);
+        }
         Source::Youtube => params["max_duration"] = json!(request.max_duration),
         Source::Wallhaven | Source::Steam | Source::Bing => {}
     }

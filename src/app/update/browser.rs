@@ -46,6 +46,12 @@ pub(super) fn update(app: &mut App, msg: BrowserMsg) -> Task<Message> {
                 "pexels-orientation" => br.request.catalog.pexels.orientation = value,
                 "pexels-size" => br.request.catalog.pexels.size = value,
                 "pexels-color" => br.request.catalog.pexels.color = value,
+                "pixiv-mode" => br.request.catalog.pixiv.mode = value,
+                "pixiv-sort" => br.request.catalog.pixiv.sort = value,
+                "pixiv-restrict" => br.request.catalog.pixiv.restrict = value,
+                "pixiv-orientation" => br.request.catalog.pixiv.orientation = value,
+                "pixiv-safety" => br.request.catalog.pixiv.safety = value,
+                "pixiv-ai" => br.request.catalog.pixiv.hide_ai = value != "show",
                 _ => {}
             })
         }

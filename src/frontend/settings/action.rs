@@ -65,6 +65,7 @@ pub enum ActionId {
     OutdoorCredits(String),
     OpenThemeDesigner,
     ChooseRunningProcess,
+    PixivLogin,
     GenerateBugReport,
     ResetKeybinds,
     SetNavKeys(crate::domain::input::NavKeys),

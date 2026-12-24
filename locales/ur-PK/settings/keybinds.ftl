@@ -75,6 +75,7 @@ keybind-source-unsplash = Unsplash پر جائیں
 keybind-source-pexels = Pexels پر جائیں
 keybind-source-youtube = YouTube پر جائیں
 keybind-source-bing = Bing Daily پر جائیں
+keybind-source-pixiv = Pixiv پر جائیں
 settings-keybinds-downloads-card = ڈاؤن لوڈز
 settings-keybinds-downloads-card-desc = ڈاؤن لوڈ پینل کھلا ہو تو ذرائع بدلیں۔
 settings-keybinds-second-keys-label = دوسری نیویگیشن کلیدیں

@@ -75,6 +75,7 @@ keybind-source-unsplash = Switch to Unsplash
 keybind-source-pexels = Switch to Pexels
 keybind-source-youtube = Switch to YouTube
 keybind-source-bing = Switch to Bing Daily
+keybind-source-pixiv = Switch to Pixiv
 settings-keybinds-downloads-card = Downloads
 settings-keybinds-downloads-card-desc = Switch sources while the downloads panel is open.
 settings-keybinds-second-keys-label = Second navigation keys

@@ -225,6 +225,22 @@ pub const UNSPLASH_COLORS: [(&str, &str); 12] = [
 pub const PEXELS_SIZES: [(&str, &str); 4] =
     [("", "Any size"), ("small", "4 MP+"), ("medium", "12 MP+"), ("large", "24 MP+")];
 
+pub const PIXIV_MODES: [(&str, &str); 5] = [
+    ("day", "Day"),
+    ("week", "Week"),
+    ("month", "Month"),
+    ("follow", "Following"),
+    ("bookmarks", "Favourites"),
+];
+
+pub const PIXIV_SORTS: [(&str, &str); 2] = [("date_desc", "Latest"), ("popular_desc", "Top")];
+
+pub const PIXIV_RESTRICT: [(&str, &str); 2] = [("public", "Public"), ("private", "Private")];
+
+pub const PIXIV_SAFETY: [(&str, &str); 2] = [("sfw", "SFW"), ("r18", "NSFW")];
+
+pub const PIXIV_AI: [(&str, &str); 2] = [("hide", "No AI"), ("show", "Include AI")];
+
 pub const PEXELS_COLORS: [(&str, &str); 14] = [
     ("", "Any colour"),
     ("red", "Red"),
@@ -365,6 +381,16 @@ pub struct CatalogRequestState {
     pub max_duration: String,
     pub unsplash: UnsplashRequestState,
     pub pexels: PexelsRequestState,
+    pub pixiv: PixivRequestState,
+}
+
+pub struct PixivRequestState {
+    pub mode: String,
+    pub sort: String,
+    pub restrict: String,
+    pub orientation: String,
+    pub safety: String,
+    pub hide_ai: bool,
 }
 
 pub struct UnsplashRequestState {
@@ -582,6 +608,14 @@ impl Browser {
                         size: String::new(),
                         color: String::new(),
                     },
+                    pixiv: PixivRequestState {
+                        mode: "day".into(),
+                        sort: "date_desc".into(),
+                        restrict: "public".into(),
+                        orientation: String::new(),
+                        safety: "sfw".into(),
+                        hide_ai: true,
+                    },
                 },
             },
             session: BrowserSessionState {
@@ -618,7 +652,7 @@ impl Browser {
         self.source == Source::Steam
     }
 
-    pub fn search_request(&self, page: u32, _after: &str) -> SearchRequest {
+    pub fn search_request(&self, page: u32, after: &str) -> SearchRequest {
         match self.source {
             Source::Wallhaven => SearchRequest::Wallhaven(WallhavenSearch {
                 query: self.request.query.clone(),
@@ -671,11 +705,13 @@ impl Browser {
                 source,
                 query: self.request.query.clone(),
                 page,
+                cursor: after.to_owned(),
                 max_duration: self.request.catalog.max_duration.parse::<u64>().unwrap_or(0),
                 order_by: self.request.catalog.unsplash.order_by.clone(),
                 orientation: match source {
                     Source::Unsplash => self.request.catalog.unsplash.orientation.clone(),
                     Source::Pexels => self.request.catalog.pexels.orientation.clone(),
+                    Source::Pixiv => self.request.catalog.pixiv.orientation.clone(),
                     _ => String::new(),
                 },
                 size: self.request.catalog.pexels.size.clone(),
@@ -684,7 +720,14 @@ impl Browser {
                     Source::Pexels => self.request.catalog.pexels.color.clone(),
                     _ => String::new(),
                 },
-                content_filter: self.request.catalog.unsplash.content_filter.clone(),
+                content_filter: match source {
+                    Source::Pixiv => self.request.catalog.pixiv.safety.clone(),
+                    _ => self.request.catalog.unsplash.content_filter.clone(),
+                },
+                mode: self.request.catalog.pixiv.mode.clone(),
+                sort: self.request.catalog.pixiv.sort.clone(),
+                restrict: self.request.catalog.pixiv.restrict.clone(),
+                hide_ai: self.request.catalog.pixiv.hide_ai,
             }),
         }
     }

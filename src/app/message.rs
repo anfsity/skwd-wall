@@ -10,6 +10,7 @@ pub enum CopyKind {
 #[derive(Debug, Clone)]
 pub enum Message {
     BrowserLinkOpened(Result<(), String>),
+    PixivLoginFinished(Result<String, String>),
     Daemon(Wake),
     Arrange(crate::frontend::arrange::ArrangeMsg),
     WindowOpened {

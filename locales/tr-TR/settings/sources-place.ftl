@@ -1,5 +1,5 @@
 settings-sources-other = Diğer kaynaklar
-settings-sources-other-desc = Unsplash, Pexels, Bing günlük ve YouTube.
+settings-sources-other-desc = Unsplash, Pexels, Pixiv, Bing günlük ve YouTube.
 settings-sources-wallhaven-say = { $top ->
         [yes] Yeni oturumlar { $sort } ile { $range } içinde sıralanır, oran { $ratio }, { $categories } { $purity } düzeyinde gösterilir.
        *[no] Yeni oturumlar { $sort } ile sıralanır, oran { $ratio }, { $categories } { $purity } düzeyinde gösterilir.
@@ -31,6 +31,7 @@ settings-sources-method-steam-hint = skwd-deck-steamworks ve çalışan Steam ge
 settings-sources-method-steamcmd-hint = steamcmd ve tek seferlik giriş gerekir
 settings-sources-unsplash-hint = unsplash.com/developers üzerinden ücretsiz
 settings-sources-pexels-hint = pexels.com/api üzerinden ücretsiz
+settings-sources-pixiv-hint = Tarayıcıdan giriş veya token
 settings-sources-bing-hint = Ana sayfanın son 8 görseli
 settings-sources-youtube-hint = PATH içinde yt-dlp gerekir
 settings-sources-clip-hint = 0 hepsini indirir
@@ -38,6 +39,7 @@ settings-sources-searching = { $sources } içinde aranıyor.
 settings-sources-searching-none = Arama yapan kaynak yok.
 settings-sources-needs-key = { $key ->
         [access] { " " }{ $source } için erişim anahtarı gerekli.
+        [token] { " " }{ $source } için refresh token gerekli.
        *[api] { " " }{ $source } için API anahtarı gerekli.
     }
 settings-sources-off = { $count ->

@@ -75,6 +75,7 @@ keybind-source-unsplash = رفتن به Unsplash
 keybind-source-pexels = رفتن به Pexels
 keybind-source-youtube = رفتن به YouTube
 keybind-source-bing = رفتن به تصویر روز Bing
+keybind-source-pixiv = رفتن به Pixiv
 settings-keybinds-downloads-card = بارگیری‌ها
 settings-keybinds-downloads-card-desc = هنگام باز بودن پنل بارگیری‌ها، منبع را تغییر دهید.
 settings-keybinds-second-keys-label = کلیدهای دوم پیمایش

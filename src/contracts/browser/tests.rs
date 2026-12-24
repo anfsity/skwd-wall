@@ -9,6 +9,7 @@ fn source_registry_round_trip() {
         ("pexels", "Pexels", true, ApplyKind::Static),
         ("youtube", "YouTube", true, ApplyKind::Video),
         ("bing", "Bing Daily", false, ApplyKind::Static),
+        ("pixiv", "Pixiv", true, ApplyKind::Static),
     ];
     assert_eq!(Source::ALL.len(), expected.len());
     for (source, (key, label, searchable, kind)) in Source::ALL.into_iter().zip(expected) {

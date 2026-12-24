@@ -10,6 +10,7 @@ use super::http::{
     MAX_DOWNLOAD_BYTES, RemoteMediaWorkers, RemoteThumbJob, USER_AGENT, agent, ext_from_url,
     fetch_image_atomic, library_file_for_prefix, library_ids_for_prefix, primary_library_dir,
     publish_download_event, read_text, remote_thumb_path, require_source, safe_segment, send,
+    source_referer,
 };
 
 const BING_HOST: &str = "https://www.bing.com";
@@ -30,6 +31,7 @@ pub(super) struct CatalogPage {
     pub results: Vec<CatalogItem>,
     pub last_page: u32,
     pub current_page: u32,
+    pub next_cursor: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -197,7 +199,7 @@ pub(super) fn parse_bing_json(body: &str) -> Result<CatalogPage, String> {
             }
         })
         .collect();
-    Ok(CatalogPage { results, last_page: 1, current_page: 1 })
+    Ok(CatalogPage { results, last_page: 1, current_page: 1, next_cursor: None })
 }
 
 pub(super) fn parse_unsplash_json(body: &str, page: u32) -> Result<CatalogPage, String> {
@@ -247,7 +249,12 @@ pub(super) fn parse_unsplash_json(body: &str, page: u32) -> Result<CatalogPage, 
             })
         })
         .collect();
-    Ok(CatalogPage { results, last_page: resp.total_pages.max(1), current_page: page.max(1) })
+    Ok(CatalogPage {
+        results,
+        last_page: resp.total_pages.max(1),
+        current_page: page.max(1),
+        next_cursor: None,
+    })
 }
 
 pub(super) fn parse_pexels_json(body: &str, page: u32, per_page: u32) -> Result<CatalogPage, String> {
@@ -291,7 +298,7 @@ pub(super) fn parse_pexels_json(body: &str, page: u32, per_page: u32) -> Result<
     } else {
         page.max(1) + 1
     };
-    Ok(CatalogPage { results, last_page, current_page: page.max(1) })
+    Ok(CatalogPage { results, last_page, current_page: page.max(1), next_cursor: None })
 }
 
 pub(in crate::infrastructure::windows) fn list(
@@ -401,6 +408,7 @@ pub(in crate::infrastructure::windows) fn list(
             let body = read_text(req, "Pexels")?;
             parse_pexels_json(&body, page, 30)?
         }
+        "pixiv" => super::pixiv::list(params, config)?,
         "youtube" => {
             return Err(String::from(
                 "YouTube source requires yt-dlp and is not implemented on Windows yet",
@@ -449,7 +457,7 @@ pub(in crate::infrastructure::windows) fn list(
         results: items,
         last_page: catalog_page.last_page,
         current_page: catalog_page.current_page,
-        next_cursor: None,
+        next_cursor: catalog_page.next_cursor,
     }))
 }
 
@@ -461,7 +469,7 @@ pub(in crate::infrastructure::windows) fn download(
     config: &Value,
     wake_tx: &UnboundedSender<Wake>,
 ) -> Result<Value, String> {
-    if !matches!(source, "bing" | "unsplash" | "pexels") {
+    if !matches!(source, "bing" | "unsplash" | "pexels" | "pixiv") {
         return Err(format!("download for source '{source}' is not supported on Windows"));
     }
     require_source(source, full_url)?;
@@ -496,8 +504,9 @@ pub(in crate::infrastructure::windows) fn download(
                 &wall_proto::DownloadEvent::new(&id_owned, wall_proto::dl_status::DOWNLOADING),
             );
             let policy_source = source_owned.clone();
+            let referer = source_referer(&source_owned);
             let policy = move |u: &str| require_source(&policy_source, u);
-            match fetch_image_atomic(&url_owned, &dest, MAX_DOWNLOAD_BYTES, &policy) {
+            match fetch_image_atomic(&url_owned, &dest, MAX_DOWNLOAD_BYTES, referer, &policy) {
                 Ok(()) => {
                     if source_owned == "unsplash"
                         && !track_owned.is_empty()

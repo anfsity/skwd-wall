@@ -75,6 +75,7 @@ keybind-source-unsplash = Cambiar a Unsplash
 keybind-source-pexels = Cambiar a Pexels
 keybind-source-youtube = Cambiar a YouTube
 keybind-source-bing = Cambiar a Bing Daily
+keybind-source-pixiv = Cambiar a Pixiv
 settings-keybinds-downloads-card = Descargas
 settings-keybinds-downloads-card-desc = Cambia de fuente mientras el panel de descargas está abierto.
 settings-keybinds-second-keys-label = Segundas teclas de navegación

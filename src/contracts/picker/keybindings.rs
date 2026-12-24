@@ -51,7 +51,7 @@ impl KeyBindingGroup {
     }
 }
 
-pub const KEY_BINDINGS: [KeyBindingDescriptor; 48] = [
+pub const KEY_BINDINGS: [KeyBindingDescriptor; 49] = [
     KeyBindingDescriptor {
         action: InputAction::Select,
         path: skwd_config::keys::keybind::SELECT,
@@ -338,6 +338,12 @@ pub const KEY_BINDINGS: [KeyBindingDescriptor; 48] = [
         action: InputAction::SourceBing,
         path: skwd_config::keys::keybind::SOURCE_BING,
         title_key: "keybind-source-bing",
+        group: KeyBindingGroup::Downloads,
+    },
+    KeyBindingDescriptor {
+        action: InputAction::SourcePixiv,
+        path: skwd_config::keys::keybind::SOURCE_PIXIV,
+        title_key: "keybind-source-pixiv",
         group: KeyBindingGroup::Downloads,
     },
 ];

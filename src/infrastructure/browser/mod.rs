@@ -1,6 +1,7 @@
 mod availability;
 mod links;
 mod protocol;
+pub(crate) use links::open_url;
 pub use links::open_workshop_link;
 
 #[cfg(test)]

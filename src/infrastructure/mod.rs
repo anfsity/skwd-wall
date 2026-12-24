@@ -12,6 +12,7 @@ pub mod ipc;
 pub mod library;
 pub mod lockscreen;
 pub mod observability;
+pub mod pixiv_auth;
 pub mod preview;
 pub mod rpc_results;
 pub mod runtime;

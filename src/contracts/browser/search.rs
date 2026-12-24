@@ -34,12 +34,17 @@ pub struct CatalogSearch {
     pub source: Source,
     pub query: String,
     pub page: u32,
+    pub cursor: String,
     pub max_duration: u64,
     pub order_by: String,
     pub orientation: String,
     pub size: String,
     pub color: String,
     pub content_filter: String,
+    pub mode: String,
+    pub sort: String,
+    pub restrict: String,
+    pub hide_ai: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

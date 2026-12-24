@@ -62,7 +62,7 @@ impl Config {
         match source {
             "wallhaven" => self.wallhaven_enabled(),
             "steam" => self.steam_enabled(),
-            "bing" | "unsplash" | "pexels" | "youtube" => {
+            "bing" | "unsplash" | "pexels" | "pixiv" | "youtube" => {
                 self.get(&format!("sources.{source}.enabled")).and_then(Value::as_bool)
                     == Some(true)
             }
@@ -76,6 +76,10 @@ impl Config {
 
     pub fn pexels_api_key(&self) -> String {
         skwd_config::pexels_api_key(&self.data)
+    }
+
+    pub fn pixiv_refresh_token(&self) -> String {
+        skwd_config::pixiv_refresh_token(&self.data)
     }
 
     pub fn youtube_max_minutes(&self) -> u64 {

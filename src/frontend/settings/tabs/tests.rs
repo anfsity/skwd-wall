@@ -1837,6 +1837,7 @@ fn sources_compact_index() {
         ("Wallhaven", "source.wallhaven", "Disabled", 19),
         ("Unsplash", "source.unsplash", "Enabled", 3),
         ("Pexels", "source.pexels", "Disabled", 3),
+        ("Pixiv", "source.pixiv", "Disabled", 4),
         ("Bing daily", "source.bing", "Disabled", 2),
         ("Steam Workshop", "source.workshop", "Enabled", 18),
         ("YouTube", "source.youtube", "Disabled", 4),

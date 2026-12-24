@@ -8,12 +8,13 @@ use crate::i18n::{text, tr, tr_args};
 
 use super::category::SOURCES;
 use super::places::{
-    Bind, Checks, Choice, LIST_KEY, PlaceSource, Spec, bind, column, heads, listed, looked, park,
-    rows, spoken, switched, unfold,
+    Bind, Checks, Choice, LIST_KEY, PlaceSource, Spec, bind, column, heads, listed, looked, noted,
+    park, rows, spoken, switched, unfold,
 };
 use super::tables::STEAM_METHODS;
 use super::tabs::{take_card, take_control_paths};
-use super::{Cell, Control, Group, Row, Say, Section, SectionId};
+use super::wallpapers::acted;
+use super::{ActionId, Cell, Control, Group, Row, Say, Section, SectionId};
 
 use keys::selector as grid;
 use keys::sources as providers;
@@ -92,13 +93,16 @@ const WORKSHOP_PATHS: [(&str, Option<&str>); 3] = [
     (keys::paths::STEAM_WE_ASSETS, None),
     (keys::paths::STEAM, None),
 ];
-const PHOTO_ROWS: [(&str, Option<&str>); 6] = [
+const PHOTO_ROWS: [(&str, Option<&str>); 9] = [
     (providers::UNSPLASH_ENABLED, None),
     (providers::UNSPLASH_ACCESS_KEY, Some("settings-sources-unsplash-hint")),
     (providers::UNSPLASH_SHOW_APPLY_BUTTON, None),
     (providers::PEXELS_ENABLED, None),
     (providers::PEXELS_API_KEY, Some("settings-sources-pexels-hint")),
     (providers::PEXELS_SHOW_APPLY_BUTTON, None),
+    (providers::PIXIV_ENABLED, None),
+    (providers::PIXIV_REFRESH_TOKEN, Some("settings-sources-pixiv-hint")),
+    (providers::PIXIV_SHOW_APPLY_BUTTON, None),
 ];
 const DAILY_ROWS: [(&str, Option<&str>); 6] = [
     (providers::BING_ENABLED, Some("settings-sources-bing-hint")),
@@ -151,7 +155,7 @@ struct Provider {
     key: Option<(&'static str, &'static str)>,
 }
 
-const OTHER_PROVIDERS: [Provider; 4] = [
+const OTHER_PROVIDERS: [Provider; 5] = [
     Provider {
         name: "settings-sources-unsplash-card",
         enabled: providers::UNSPLASH_ENABLED,
@@ -161,6 +165,11 @@ const OTHER_PROVIDERS: [Provider; 4] = [
         name: "settings-sources-pexels-card",
         enabled: providers::PEXELS_ENABLED,
         key: Some((providers::PEXELS_API_KEY, "api")),
+    },
+    Provider {
+        name: "settings-sources-pixiv-card",
+        enabled: providers::PIXIV_ENABLED,
+        key: Some((providers::PIXIV_REFRESH_TOKEN, "token")),
     },
     Provider { name: "settings-sources-bing-card", enabled: providers::BING_ENABLED, key: None },
     Provider {
@@ -277,7 +286,14 @@ fn workshop(cfg: &dyn SettingsSource, pool: &mut Vec<Row>) -> Section {
 }
 
 fn others(cfg: &dyn SettingsSource, pool: &mut Vec<Row>) -> Section {
-    let photos = blank(PHOTOS, rows(pool, &PHOTO_ROWS), NOT_SET);
+    let mut photo_rows = rows(pool, &PHOTO_ROWS);
+    let login_rows = noted(acted(pool, |id| *id == ActionId::PixivLogin), None);
+    let insert_at = photo_rows
+        .iter()
+        .position(|row| row.control.path() == Some(providers::PIXIV_REFRESH_TOKEN))
+        .map_or(photo_rows.len(), |index| index + 1);
+    photo_rows.splice(insert_at..insert_at, login_rows);
+    let photos = blank(PHOTOS, photo_rows, NOT_SET);
     let daily = column(Some(DAILY), rows(pool, &DAILY_ROWS));
     let section = Section {
         groups: vec![photos, daily],

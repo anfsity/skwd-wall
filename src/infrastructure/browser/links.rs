@@ -14,7 +14,7 @@ pub fn open_workshop_link(link: &WorkshopLink) -> Result<(), String> {
 }
 
 #[cfg(windows)]
-fn open_url(url: &str) -> Result<(), String> {
+pub(crate) fn open_url(url: &str) -> Result<(), String> {
     use windows::Win32::UI::Shell::ShellExecuteW;
     use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
     use windows::core::{HSTRING, PCWSTR};
@@ -39,7 +39,7 @@ fn open_url(url: &str) -> Result<(), String> {
 }
 
 #[cfg(not(windows))]
-fn open_url(url: &str) -> Result<(), String> {
+pub(crate) fn open_url(url: &str) -> Result<(), String> {
     let status = std::process::Command::new(OPEN_COMMAND)
         .arg(url)
         .stdin(std::process::Stdio::null())

@@ -291,28 +291,33 @@ fn others_sentence_states() {
     let keyed = |cfg: FakeSettingsSource| {
         cfg.with_text(providers::UNSPLASH_ACCESS_KEY, "u-key")
             .with_text(providers::PEXELS_API_KEY, "p-key")
+            .with_text(providers::PIXIV_REFRESH_TOKEN, "x-token")
     };
     let all = |on: bool| {
         FakeSettingsSource::default()
             .with_flag(providers::UNSPLASH_ENABLED, on)
             .with_flag(providers::PEXELS_ENABLED, on)
+            .with_flag(providers::PIXIV_ENABLED, on)
             .with_flag(providers::BING_ENABLED, on)
             .with_flag(providers::YOUTUBE_ENABLED, on)
     };
     for (cfg, expected) in [
-        (all(false), "No source is searching. Unsplash, Pexels, Bing daily and YouTube are off."),
-        (keyed(all(true)), "Searching Unsplash, Pexels, Bing daily and YouTube."),
+        (
+            all(false),
+            "No source is searching. Unsplash, Pexels, Pixiv and others are off.",
+        ),
+        (keyed(all(true)), "Searching Unsplash, Pexels, Pixiv and others."),
         (
             all(true),
-            "Searching Bing daily and YouTube. Unsplash needs an access key. Pexels needs an API key.",
+            "Searching Bing daily and YouTube. Unsplash needs an access key. Pexels needs an API key. Pixiv needs a refresh token.",
         ),
         (
             keyed(all(true)).with_flag(providers::YOUTUBE_ENABLED, false),
-            "Searching Unsplash, Pexels and Bing daily. YouTube is off.",
+            "Searching Unsplash, Pexels, Pixiv and Bing daily. YouTube is off.",
         ),
         (
             all(false).with_flag(providers::UNSPLASH_ENABLED, true),
-            "No source is searching. Unsplash needs an access key. Pexels, Bing daily and YouTube are off.",
+            "No source is searching. Unsplash needs an access key. Pexels, Pixiv, Bing daily and YouTube are off.",
         ),
     ] {
         let others = section(&cfg, OTHERS);
@@ -327,7 +332,16 @@ fn others_body_rows() {
     assert_eq!(titles(&others), ["Photos", "Daily images and video"]);
     assert_eq!(
         columns(&others),
-        [PHOTO_ROWS.map(|(path, _)| path), DAILY_ROWS.map(|(path, _)| path)]
+        [
+            PHOTO_ROWS.map(|(path, _)| path).to_vec(),
+            DAILY_ROWS.map(|(path, _)| path).to_vec(),
+        ]
+    );
+    assert!(
+        others.groups[0]
+            .rows
+            .iter()
+            .any(|row| matches!(row.control, Control::ActionBtn { id: ActionId::PixivLogin, .. }))
     );
     let hints: Vec<_> = others.body().map(Row::hint).filter(|hint| !hint.is_empty()).collect();
     assert_eq!(
@@ -335,6 +349,7 @@ fn others_body_rows() {
         [
             "Free from unsplash.com/developers",
             "Free from pexels.com/api",
+            "Sign in via browser or paste token",
             "The last 8 homepage images",
             "Needs yt-dlp on PATH",
             "0 downloads everything",
@@ -383,6 +398,7 @@ fn selectors_change_text() {
         }
         let needs = |kind| render(tag, NEEDS_KEY, &[("source", "x"), ("key", kind)]);
         assert_ne!(needs("access"), needs("api"), "{tag}");
+        assert_ne!(needs("token"), needs("api"), "{tag}");
         let off = |count| render(tag, SWITCHED_OFF, &[("sources", "x"), ("count", count)]);
         assert!(off(MANY.values[0]).contains('x') && off(MANY.values[1]).contains('x'), "{tag}");
         assert!(render(tag, SEARCHING, &[("sources", "x")]).contains('x'), "{tag}");

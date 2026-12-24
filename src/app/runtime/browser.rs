@@ -42,7 +42,10 @@ impl App {
             match &mut request {
                 crate::contracts::browser::SearchRequest::Wallhaven(search) => search.page = page,
                 crate::contracts::browser::SearchRequest::Steam(search) => search.page = page,
-                crate::contracts::browser::SearchRequest::Catalog(search) => search.page = page,
+                crate::contracts::browser::SearchRequest::Catalog(search) => {
+                    search.page = page;
+                    search.cursor = after;
+                }
             }
             Some((
                 browser.source,

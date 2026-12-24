@@ -74,6 +74,7 @@ keybind-source-unsplash = Перейти к Unsplash
 keybind-source-pexels = Перейти к Pexels
 keybind-source-youtube = Перейти к YouTube
 keybind-source-bing = Перейти к Bing Daily
+keybind-source-pixiv = Перейти к Pixiv
 settings-keybinds-downloads-card = Загрузки
 settings-keybinds-downloads-card-desc = Переключайте источники, пока открыта панель загрузок.
 settings-keybinds-second-keys-label = Дополнительные клавиши навигации

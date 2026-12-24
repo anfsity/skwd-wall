@@ -83,6 +83,7 @@ pub(super) fn source_host_allowed(source: &str, host: &str) -> bool {
         "wallhaven" => wallhaven_host(host),
         "unsplash" => host == "unsplash.com" || host.ends_with(".unsplash.com"),
         "pexels" => host == "pexels.com" || host.ends_with(".pexels.com"),
+        "pixiv" => wall_proto::pixiv::is_image_host(host),
         "youtube" => host.ends_with(".ytimg.com") || host.ends_with(".ggpht.com"),
         "steam" => {
             host == "steamstatic.com"
@@ -96,14 +97,28 @@ pub(super) fn source_host_allowed(source: &str, host: &str) -> bool {
     }
 }
 
-pub(super) fn get_guarded<F>(url: &str, policy: &F) -> Result<ureq::Response, String>
+pub(super) fn source_referer(source: &str) -> Option<&'static str> {
+    match source {
+        "pixiv" => Some(wall_proto::pixiv::IMAGE_REFERER),
+        _ => None,
+    }
+}
+
+pub(super) fn get_guarded<F>(
+    url: &str,
+    referer: Option<&str>,
+    policy: &F,
+) -> Result<ureq::Response, String>
 where
     F: Fn(&str) -> Result<(), String>,
 {
     let mut current = url.to_string();
     for _ in 0..=MAX_REDIRECTS {
         policy(&current)?;
-        let req = noredir_agent().get(&current).set("User-Agent", USER_AGENT);
+        let mut req = noredir_agent().get(&current).set("User-Agent", USER_AGENT);
+        if let Some(referer) = referer {
+            req = req.set("Referer", referer);
+        }
         let resp = send(req, "Remote media")?;
         if (300..400).contains(&resp.status()) {
             let loc = resp
@@ -162,6 +177,7 @@ pub(super) fn fetch_image_atomic<F>(
     url: &str,
     dest: &Path,
     max_bytes: u64,
+    referer: Option<&str>,
     policy: &F,
 ) -> Result<(), String>
 where
@@ -171,7 +187,7 @@ where
         std::fs::create_dir_all(parent)
             .map_err(|err| format!("create cache dir {}: {err}", parent.display()))?;
     }
-    let resp = get_guarded(url, policy)?;
+    let resp = get_guarded(url, referer, policy)?;
     if let Some(len) = resp.header("Content-Length").and_then(|s| s.parse::<u64>().ok())
         && len > max_bytes
     {
@@ -298,9 +314,10 @@ fn thumb_worker_loop(
             break;
         };
         let source = job.source.clone();
+        let referer = source_referer(&source);
         let policy = move |url: &str| require_source(&source, url);
         if job.dest.is_file()
-            || fetch_image_atomic(&job.url, &job.dest, MAX_THUMB_BYTES, &policy).is_ok()
+            || fetch_image_atomic(&job.url, &job.dest, MAX_THUMB_BYTES, referer, &policy).is_ok()
         {
             publish_remote_thumb(wake_tx, &job.id, &job.dest);
         }
@@ -391,7 +408,8 @@ where
         if refresh {
             let _ = std::fs::remove_file(&dest);
         }
-        match fetch_image_atomic(&url, &dest, MAX_PREVIEW_BYTES, &policy) {
+        let referer = source_referer(&source_owned);
+        match fetch_image_atomic(&url, &dest, MAX_PREVIEW_BYTES, referer, &policy) {
             Ok(()) => {
                 publish_preview_ready(
                     &wake_tx,

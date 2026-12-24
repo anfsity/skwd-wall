@@ -74,6 +74,7 @@ keybind-source-unsplash = Unsplashに切り替え
 keybind-source-pexels = Pexelsに切り替え
 keybind-source-youtube = YouTubeに切り替え
 keybind-source-bing = Bing Dailyに切り替え
+keybind-source-pixiv = Pixivに切り替え
 settings-keybinds-downloads-card = ダウンロード
 settings-keybinds-downloads-card-desc = ダウンロードパネルが開いているときにソースを切り替えます。
 settings-keybinds-second-keys-label = 2つ目の移動キー

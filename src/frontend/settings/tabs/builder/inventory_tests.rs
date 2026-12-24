@@ -238,7 +238,7 @@ fn fixture_contract(fixture: &Value) -> Value {
 }
 
 const DISSOLVED_BARS: [&str; 1] = ["display:"];
-const DISSOLVED_FOLDS: [&str; 16] = [
+const DISSOLVED_FOLDS: [&str; 17] = [
     "app-profile:example",
     "app-themes.custom",
     keys::lock_screens::MODE,
@@ -252,6 +252,7 @@ const DISSOLVED_FOLDS: [&str; 16] = [
     "source.wallhaven",
     "source.unsplash",
     "source.pexels",
+    "source.pixiv",
     "source.bing",
     "source.workshop",
     "source.youtube",

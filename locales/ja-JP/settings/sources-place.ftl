@@ -1,5 +1,5 @@
 settings-sources-other = その他のソース
-settings-sources-other-desc = Unsplash、Pexels、Bing の今日の画像、YouTube。
+settings-sources-other-desc = Unsplash、Pexels、Pixiv、Bing の今日の画像、YouTube。
 settings-sources-wallhaven-say = { $top ->
         [yes] 新しいセッションは { $sort } 順 ({ $range })、比率 { $ratio }、{ $categories } を { $purity } で表示します。
        *[no] 新しいセッションは { $sort } 順、比率 { $ratio }、{ $categories } を { $purity } で表示します。
@@ -31,6 +31,7 @@ settings-sources-method-steam-hint = skwd-deck-steamworks と起動中の Steam 
 settings-sources-method-steamcmd-hint = steamcmd と一度のログインが必要
 settings-sources-unsplash-hint = unsplash.com/developers で無料
 settings-sources-pexels-hint = pexels.com/api で無料
+settings-sources-pixiv-hint = ログインまたは token を入力
 settings-sources-bing-hint = トップページの最新 8 枚
 settings-sources-youtube-hint = PATH に yt-dlp が必要
 settings-sources-clip-hint = 0 ですべてダウンロード
@@ -38,6 +39,7 @@ settings-sources-searching = { $sources } を検索中です。
 settings-sources-searching-none = 検索中のソースはありません。
 settings-sources-needs-key = { $key ->
         [access] { $source } にはアクセスキーが必要です。
+        [token] { $source } には refresh token が必要です。
        *[api] { $source } には API キーが必要です。
     }
 settings-sources-off = { $count ->

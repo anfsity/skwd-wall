@@ -22,6 +22,7 @@ pub(super) fn browser_bar_items(browser: &Browser, scale: f32) -> Vec<(BarItem, 
     match browser.source {
         Source::Unsplash => super::unsplash::build_rows(browser, scale, x, &mut output),
         Source::Pexels => super::pexels::build_rows(browser, scale, x, &mut output),
+        Source::Pixiv => super::pixiv::build_rows(browser, scale, x, &mut output),
         Source::Youtube => super::youtube::build_row(browser, scale, x, &mut output),
         Source::Wallhaven | Source::Steam | Source::Bing => {}
     }

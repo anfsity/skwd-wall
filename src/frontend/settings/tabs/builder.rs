@@ -1068,6 +1068,13 @@ fn compose_sources(
             take_card(&mut providers, crate::i18n::text("settings-sources-pexels-card")),
         ),
         details(
+            tr("settings-sources-pixiv-card"),
+            tr("settings-sources-pixiv-card-desc"),
+            "source.pixiv",
+            enabled_status(cfg.flag(keys::sources::PIXIV_ENABLED)),
+            take_card(&mut providers, crate::i18n::text("settings-sources-pixiv-card")),
+        ),
+        details(
             tr("settings-sources-bing-card"),
             tr("settings-sources-bing-card-desc"),
             "source.bing",

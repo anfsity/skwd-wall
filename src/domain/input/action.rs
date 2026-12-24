@@ -86,10 +86,11 @@ pub enum InputAction {
     SourcePexels,
     SourceYoutube,
     SourceBing,
+    SourcePixiv,
 }
 
 impl InputAction {
-    pub const ALL: [Self; 48] = [
+    pub const ALL: [Self; 49] = [
         Self::Select,
         Self::Apply,
         Self::Flip,
@@ -138,6 +139,7 @@ impl InputAction {
         Self::SourcePexels,
         Self::SourceYoutube,
         Self::SourceBing,
+        Self::SourcePixiv,
     ];
 
     pub const fn default_binding(self) -> &'static str {
@@ -189,6 +191,7 @@ impl InputAction {
             Self::SourcePexels => "4",
             Self::SourceYoutube => "5",
             Self::SourceBing => "6",
+            Self::SourcePixiv => "7",
         }
     }
 
@@ -206,7 +209,8 @@ impl InputAction {
             | Self::SourceUnsplash
             | Self::SourcePexels
             | Self::SourceYoutube
-            | Self::SourceBing => InputScope::Downloads,
+            | Self::SourceBing
+            | Self::SourcePixiv => InputScope::Downloads,
             _ => InputScope::Everywhere,
         }
     }

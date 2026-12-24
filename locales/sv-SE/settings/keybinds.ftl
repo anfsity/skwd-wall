@@ -75,6 +75,7 @@ keybind-source-unsplash = Byt till Unsplash
 keybind-source-pexels = Byt till Pexels
 keybind-source-youtube = Byt till YouTube
 keybind-source-bing = Byt till Bing Daily
+keybind-source-pixiv = Byt till Pixiv
 settings-keybinds-downloads-card = Nedladdningar
 settings-keybinds-downloads-card-desc = Byt källa medan nedladdningspanelen är öppen.
 settings-keybinds-second-keys-label = Andra navigeringstangenter

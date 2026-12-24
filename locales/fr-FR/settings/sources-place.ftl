@@ -1,5 +1,5 @@
 settings-sources-other = Autres sources
-settings-sources-other-desc = Unsplash, Pexels, Bing du jour et YouTube.
+settings-sources-other-desc = Unsplash, Pexels, Pixiv, Bing du jour et YouTube.
 settings-sources-wallhaven-say = { $top ->
         [yes] Les nouvelles sessions trient par { $sort } sur { $range }, format { $ratio }, avec { $categories } en { $purity }.
        *[no] Les nouvelles sessions trient par { $sort }, format { $ratio }, avec { $categories } en { $purity }.
@@ -31,6 +31,7 @@ settings-sources-method-steam-hint = Requiert skwd-deck-steamworks et Steam lanc
 settings-sources-method-steamcmd-hint = Requiert steamcmd et une connexion unique
 settings-sources-unsplash-hint = Gratuite sur unsplash.com/developers
 settings-sources-pexels-hint = Gratuite sur pexels.com/api
+settings-sources-pixiv-hint = Connexion navigateur ou token
 settings-sources-bing-hint = Les 8 dernières images d’accueil
 settings-sources-youtube-hint = Requiert yt-dlp dans le PATH
 settings-sources-clip-hint = 0 télécharge tout
@@ -38,6 +39,7 @@ settings-sources-searching = Recherche dans { $sources }.
 settings-sources-searching-none = Aucune source ne recherche.
 settings-sources-needs-key = { $key ->
         [access] { " " }{ $source } a besoin d’une clé d’accès.
+        [token] { " " }{ $source } a besoin d’un refresh token.
        *[api] { " " }{ $source } a besoin d’une clé d’API.
     }
 settings-sources-off = { $count ->

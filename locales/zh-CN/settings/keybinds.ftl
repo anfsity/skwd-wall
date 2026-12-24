@@ -74,6 +74,7 @@ keybind-source-unsplash = 切换到 Unsplash
 keybind-source-pexels = 切换到 Pexels
 keybind-source-youtube = 切换到 YouTube
 keybind-source-bing = 切换到 Bing Daily
+keybind-source-pixiv = 切换到 Pixiv
 settings-keybinds-downloads-card = 下载
 settings-keybinds-downloads-card-desc = 下载面板打开时切换来源。
 settings-keybinds-second-keys-label = 第二导航键

@@ -2,6 +2,7 @@ mod builder;
 mod cache;
 mod item;
 mod pexels;
+mod pixiv;
 mod steam;
 mod types;
 mod unsplash;

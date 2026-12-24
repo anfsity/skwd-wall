@@ -187,6 +187,7 @@ pub(crate) fn action_message(action: crate::domain::input::InputAction) -> Messa
         InputAction::SourcePexels => source_message(Source::Pexels),
         InputAction::SourceYoutube => source_message(Source::Youtube),
         InputAction::SourceBing => source_message(Source::Bing),
+        InputAction::SourcePixiv => source_message(Source::Pixiv),
     }
 }
 

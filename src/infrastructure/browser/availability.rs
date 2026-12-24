@@ -38,6 +38,15 @@ pub fn source_availability(
                         None
                     }
                 }
+                Source::Pixiv => {
+                    if !config.source_enabled("pixiv") {
+                        Some(SourceUnavailableReason::Disabled)
+                    } else if config.pixiv_refresh_token().is_empty() {
+                        Some(SourceUnavailableReason::MissingCredentials)
+                    } else {
+                        None
+                    }
+                }
                 Source::Youtube | Source::Bing => (!config.source_enabled(source.key()))
                     .then_some(SourceUnavailableReason::Disabled),
             };

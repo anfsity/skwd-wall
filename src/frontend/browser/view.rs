@@ -1054,6 +1054,7 @@ fn search_box<'a>(br: &'a Browser, scale: f32, pal: &'a Palette) -> Element<'a, 
         Source::Wallhaven => tr("browser-search-wallhaven"),
         Source::Unsplash => tr("browser-search-unsplash"),
         Source::Pexels => tr("browser-search-pexels"),
+        Source::Pixiv => tr("browser-search-pixiv"),
         Source::Youtube => tr("browser-search-youtube"),
         Source::Bing => tr("browser-search-placeholder"),
     };

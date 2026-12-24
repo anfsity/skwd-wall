@@ -413,6 +413,28 @@ pub(super) fn tab_sources(builder: &mut Builder<'_>) {
         tr("settings-sources-pexels-key-placeholder"),
     );
     builder.card(
+        crate::i18n::text("settings-sources-pixiv-card"),
+        tr("settings-sources-pixiv-card-desc"),
+    );
+    super::source_defaults::apply_button(builder, keys::sources::PIXIV_SHOW_APPLY_BUTTON);
+    builder.toggle(
+        tr("settings-sources-pixiv-enable-label"),
+        tr("settings-sources-pixiv-enable-desc"),
+        keys::sources::PIXIV_ENABLED,
+    );
+    builder.secret_field(
+        tr("settings-sources-pixiv-token-label"),
+        tr("settings-sources-pixiv-token-desc"),
+        keys::sources::PIXIV_REFRESH_TOKEN,
+        tr("settings-sources-pixiv-token-placeholder"),
+    );
+    builder.action(
+        tr("settings-sources-pixiv-login-label"),
+        tr("settings-sources-pixiv-login-desc"),
+        ActionId::PixivLogin,
+        tr("settings-sources-pixiv-login-action"),
+    );
+    builder.card(
         crate::i18n::text("settings-sources-youtube-card"),
         tr("settings-sources-youtube-card-desc"),
     );

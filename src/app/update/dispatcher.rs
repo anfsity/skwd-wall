@@ -112,6 +112,7 @@ pub(crate) fn update_inner(app: &mut App, message: Message) -> Task<Message> {
             }
             Task::none()
         }
+        Message::PixivLoginFinished(result) => super::settings::pixiv_login_finished(app, result),
         Message::WindowOpened { id, width, height } => {
             super::warm::adopt_first_window(app, id, width, height)
         }

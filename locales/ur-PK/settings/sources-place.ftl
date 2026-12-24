@@ -1,5 +1,5 @@
 settings-sources-other = دیگر ذرائع
-settings-sources-other-desc = Unsplash، Pexels، Bing روزانہ اور YouTube۔
+settings-sources-other-desc = Unsplash، Pexels، Pixiv، Bing روزانہ اور YouTube۔
 settings-sources-wallhaven-say = { $top ->
         [yes] نئے سیشن { $sort } کے مطابق { $range } میں ترتیب پاتے ہیں، تناسب { $ratio }، اور { $categories } کو { $purity } سطح پر دکھاتے ہیں۔
        *[no] نئے سیشن { $sort } کے مطابق ترتیب پاتے ہیں، تناسب { $ratio }، اور { $categories } کو { $purity } سطح پر دکھاتے ہیں۔
@@ -31,6 +31,7 @@ settings-sources-method-steam-hint = skwd-deck-steamworks اور چلتا ہوا
 settings-sources-method-steamcmd-hint = steamcmd اور ایک بار لاگ ان درکار
 settings-sources-unsplash-hint = unsplash.com/developers سے مفت
 settings-sources-pexels-hint = pexels.com/api سے مفت
+settings-sources-pixiv-hint = براؤزر لاگ ان یا token
 settings-sources-bing-hint = ہوم پیج کی آخری 8 تصاویر
 settings-sources-youtube-hint = PATH میں yt-dlp درکار
 settings-sources-clip-hint = 0 سب ڈاؤن لوڈ کرتا ہے
@@ -38,6 +39,7 @@ settings-sources-searching = { $sources } میں تلاش جاری ہے۔
 settings-sources-searching-none = کوئی ذریعہ تلاش نہیں کر رہا۔
 settings-sources-needs-key = { $key ->
         [access] { " " }{ $source } کو رسائی کی کلید درکار ہے۔
+        [token] { " " }{ $source } کو refresh token درکار ہے۔
        *[api] { " " }{ $source } کو API کلید درکار ہے۔
     }
 settings-sources-off = { $count ->

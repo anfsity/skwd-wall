@@ -26,6 +26,13 @@ fn browser_bar_key(browser: &Browser, scale: f32, max_width: f32, rtl: bool) -> 
     browser.request.catalog.pexels.orientation.hash(&mut hasher);
     browser.request.catalog.pexels.size.hash(&mut hasher);
     browser.request.catalog.pexels.color.hash(&mut hasher);
+    browser.request.query.trim().is_empty().hash(&mut hasher);
+    browser.request.catalog.pixiv.mode.hash(&mut hasher);
+    browser.request.catalog.pixiv.sort.hash(&mut hasher);
+    browser.request.catalog.pixiv.restrict.hash(&mut hasher);
+    browser.request.catalog.pixiv.orientation.hash(&mut hasher);
+    browser.request.catalog.pixiv.safety.hash(&mut hasher);
+    browser.request.catalog.pixiv.hide_ai.hash(&mut hasher);
     hasher.finish()
 }
 
@@ -124,10 +131,15 @@ pub(super) fn compact_reflow(
 
 fn compact_section_label(browser: &Browser, action: &BrowserAct) -> &'static str {
     tr(match (browser.source, action) {
-        (Source::Unsplash, BrowserAct::CatalogFilter("unsplash-order", _)) => "browser-group-order",
-        (Source::Unsplash, BrowserAct::CatalogFilter("unsplash-safety", _)) => SAFETY_GROUP,
+        (Source::Unsplash, BrowserAct::CatalogFilter("unsplash-order", _))
+        | (Source::Pixiv, BrowserAct::CatalogFilter("pixiv-mode" | "pixiv-sort", _)) => {
+            "browser-group-order"
+        }
+        (Source::Unsplash, BrowserAct::CatalogFilter("unsplash-safety", _))
+        | (Source::Pixiv, BrowserAct::CatalogFilter("pixiv-safety", _)) => SAFETY_GROUP,
         (Source::Unsplash, BrowserAct::CatalogFilter("unsplash-orientation", _))
-        | (Source::Pexels, BrowserAct::CatalogFilter("pexels-orientation", _)) => {
+        | (Source::Pexels, BrowserAct::CatalogFilter("pexels-orientation", _))
+        | (Source::Pixiv, BrowserAct::CatalogFilter("pixiv-orientation", _)) => {
             "browser-group-orientation"
         }
         (Source::Unsplash, BrowserAct::CatalogFilter("unsplash-color", _))
@@ -139,7 +151,7 @@ fn compact_section_label(browser: &Browser, action: &BrowserAct) -> &'static str
 }
 
 pub(crate) fn is_order_action(action: &BrowserAct) -> bool {
-    matches!(action, BrowserAct::CatalogFilter("unsplash-order", _))
+    matches!(action, BrowserAct::CatalogFilter("unsplash-order" | "pixiv-mode" | "pixiv-sort", _))
 }
 
 pub fn browser_bar_compact_size(browser: &Browser, scale: f32, max_width: f32) -> (f32, f32) {
