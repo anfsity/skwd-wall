@@ -8,9 +8,14 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use futures_channel::mpsc::UnboundedSender;
-use log::warn;
+use log::{info, warn};
 use serde_json::{Value, json};
 use wall_proto::sources::{PreviewResponse, PreviewStatus};
+use windows::Win32::Foundation::ERROR_SUCCESS;
+use windows::Win32::System::Registry::{
+    HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RRF_RT_REG_SZ, RegGetValueW,
+};
+use windows::core::{PCWSTR, w};
 
 use crate::infrastructure::ipc::IpcMsg;
 use crate::infrastructure::runtime::Wake;
@@ -24,27 +29,207 @@ const READ_TIMEOUT: Duration = Duration::from_secs(30);
 const MAX_REDIRECTS: u32 = 5;
 const THUMB_WORKERS: usize = 4;
 
-static AGENT: OnceLock<ureq::Agent> = OnceLock::new();
-static NOREDIR_AGENT: OnceLock<ureq::Agent> = OnceLock::new();
-static PART_SEQ: AtomicU64 = AtomicU64::new(1);
+const INTERNET_SETTINGS_SUBKEY: PCWSTR =
+    w!(r"Software\Microsoft\Windows\CurrentVersion\Internet Settings");
+const PROXY_ENABLE_VALUE: PCWSTR = w!("ProxyEnable");
+const PROXY_SERVER_VALUE: PCWSTR = w!("ProxyServer");
+const PROXY_ENV_VARS: [&str; 6] = [
+    "HTTPS_PROXY",
+    "https_proxy",
+    "ALL_PROXY",
+    "all_proxy",
+    "HTTP_PROXY",
+    "http_proxy",
+];
 
-pub(super) fn agent() -> &'static ureq::Agent {
-    AGENT.get_or_init(|| {
-        ureq::AgentBuilder::new()
-            .timeout_connect(CONNECT_TIMEOUT)
-            .timeout_read(READ_TIMEOUT)
-            .build()
-    })
+struct CachedAgent {
+    proxy: Option<String>,
+    agent: ureq::Agent,
 }
 
-fn noredir_agent() -> &'static ureq::Agent {
-    NOREDIR_AGENT.get_or_init(|| {
-        ureq::AgentBuilder::new()
-            .timeout_connect(CONNECT_TIMEOUT)
-            .timeout_read(READ_TIMEOUT)
-            .redirects(0)
-            .build()
-    })
+static AGENT: OnceLock<Mutex<Option<CachedAgent>>> = OnceLock::new();
+static NOREDIR_AGENT: OnceLock<Mutex<Option<CachedAgent>>> = OnceLock::new();
+static PART_SEQ: AtomicU64 = AtomicU64::new(1);
+
+pub(super) fn agent() -> ureq::Agent {
+    cached_agent(&AGENT, None)
+}
+
+fn noredir_agent() -> ureq::Agent {
+    cached_agent(&NOREDIR_AGENT, Some(0))
+}
+
+fn cached_agent(
+    slot: &OnceLock<Mutex<Option<CachedAgent>>>,
+    redirects: Option<u32>,
+) -> ureq::Agent {
+    let proxy = resolve_proxy_url();
+    let mutex = slot.get_or_init(|| Mutex::new(None));
+    let mut guard = mutex.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some(cached) = guard.as_ref()
+        && cached.proxy == proxy
+    {
+        return cached.agent.clone();
+    }
+    if redirects.is_none() {
+        match proxy.as_deref() {
+            Some(url) => info!("windows http client using proxy: {}", redact_proxy_url(url)),
+            None => info!("windows http client using direct connection"),
+        }
+    }
+    let agent = build_agent(proxy.as_deref(), redirects);
+    *guard = Some(CachedAgent { proxy, agent: agent.clone() });
+    agent
+}
+
+fn build_agent(proxy_url: Option<&str>, redirects: Option<u32>) -> ureq::Agent {
+    let mut builder = ureq::AgentBuilder::new()
+        .timeout_connect(CONNECT_TIMEOUT)
+        .timeout_read(READ_TIMEOUT);
+    if let Some(limit) = redirects {
+        builder = builder.redirects(limit);
+    }
+    if let Some(url) = proxy_url {
+        match ureq::Proxy::new(url) {
+            Ok(proxy) => builder = builder.proxy(proxy),
+            Err(err) => warn!("ignoring invalid proxy {}: {err}", redact_proxy_url(url)),
+        }
+    }
+    builder.build()
+}
+
+fn resolve_proxy_url() -> Option<String> {
+    for var in PROXY_ENV_VARS {
+        if let Ok(raw) = std::env::var(var)
+            && !raw.trim().is_empty()
+            && let Some(url) = normalize_proxy_url(&raw)
+        {
+            return Some(url);
+        }
+    }
+    resolve_windows_system_proxy()
+}
+
+fn resolve_windows_system_proxy() -> Option<String> {
+    let enabled = read_registry_dword(INTERNET_SETTINGS_SUBKEY, PROXY_ENABLE_VALUE)?;
+    if enabled == 0 {
+        return None;
+    }
+    let server = read_registry_string(INTERNET_SETTINGS_SUBKEY, PROXY_SERVER_VALUE)?;
+    parse_windows_proxy_server(&server)
+}
+
+pub(super) fn parse_windows_proxy_server(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    if trimmed.contains('=') {
+        let mut https_entry: Option<&str> = None;
+        let mut http_entry: Option<&str> = None;
+        for part in trimmed.split(';').map(str::trim).filter(|p| !p.is_empty()) {
+            let Some((scheme, value)) = part.split_once('=') else {
+                continue;
+            };
+            let scheme = scheme.trim();
+            let value = value.trim();
+            if value.is_empty() {
+                continue;
+            }
+            if scheme.eq_ignore_ascii_case("https") {
+                https_entry = Some(value);
+            } else if scheme.eq_ignore_ascii_case("http") {
+                http_entry = Some(value);
+            }
+        }
+        return https_entry
+            .and_then(normalize_proxy_url)
+            .or_else(|| http_entry.and_then(normalize_proxy_url));
+    }
+    normalize_proxy_url(trimmed)
+}
+
+pub(super) fn normalize_proxy_url(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.chars().any(char::is_whitespace) {
+        return None;
+    }
+    if let Some((scheme, rest)) = trimmed.split_once("://") {
+        if rest.is_empty() {
+            return None;
+        }
+        if scheme.eq_ignore_ascii_case("http") || scheme.eq_ignore_ascii_case("https") {
+            return Some(format!("{}://{rest}", scheme.to_ascii_lowercase()));
+        }
+        return None;
+    }
+    if trimmed.contains('=') || trimmed.contains(';') {
+        return None;
+    }
+    Some(format!("http://{trimmed}"))
+}
+
+pub(super) fn redact_proxy_url(url: &str) -> String {
+    let Some((scheme, rest)) = url.split_once("://") else {
+        return url.to_string();
+    };
+    if let Some((_, host)) = rest.rsplit_once('@') {
+        format!("{scheme}://***@{host}")
+    } else {
+        url.to_string()
+    }
+}
+
+fn read_registry_dword(subkey: PCWSTR, value_name: PCWSTR) -> Option<u32> {
+    let mut data = 0u32;
+    let mut size = size_of::<u32>() as u32;
+    let status = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            subkey,
+            value_name,
+            RRF_RT_REG_DWORD,
+            None,
+            Some((&raw mut data).cast()),
+            Some(&raw mut size),
+        )
+    };
+    (status == ERROR_SUCCESS && size == size_of::<u32>() as u32).then_some(data)
+}
+
+fn read_registry_string(subkey: PCWSTR, value_name: PCWSTR) -> Option<String> {
+    let mut bytes = 0u32;
+    let status = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            subkey,
+            value_name,
+            RRF_RT_REG_SZ,
+            None,
+            None,
+            Some(&raw mut bytes),
+        )
+    };
+    if status != ERROR_SUCCESS || bytes < 2 {
+        return None;
+    }
+    let mut wide = vec![0u16; (bytes as usize).div_ceil(2)];
+    let status = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            subkey,
+            value_name,
+            RRF_RT_REG_SZ,
+            None,
+            Some(wide.as_mut_ptr().cast()),
+            Some(&raw mut bytes),
+        )
+    };
+    if status != ERROR_SUCCESS {
+        return None;
+    }
+    let len = wide.iter().position(|&ch| ch == 0).unwrap_or(wide.len());
+    Some(String::from_utf16_lossy(&wide[..len]))
 }
 
 pub(super) fn send(request: ureq::Request, provider: &str) -> Result<ureq::Response, String> {
