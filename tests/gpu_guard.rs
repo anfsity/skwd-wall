@@ -96,7 +96,7 @@ fn gpu_tests_stay_ignored() {
     let mut all = Vec::new();
     for path in &files {
         let source = fs::read_to_string(path).expect("read source");
-        let name = path.strip_prefix(&root).unwrap_or(path).display().to_string();
+        let name = path.strip_prefix(&root).unwrap_or(path).display().to_string().replace('\\', "/");
         all.extend(functions(&name, &source));
     }
     let mut reaching: BTreeSet<(String, String)> = all

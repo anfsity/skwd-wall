@@ -11,16 +11,18 @@ fn pick_folder(app: &mut App, folder: &str, state: ProfileState) {
     let _ = update(app, Message::Settings(SettingsMsg::Pick(path, state.key().into())));
 }
 
+fn resolved(path: &str) -> String {
+    crate::app::settings_source::resolved_folder(path)
+}
+
 fn seeded() -> App {
     let mut app = test_app();
-    seed(
-        &mut app,
-        &[
-            wall("a.png", "static", 1, 0),
-            wall("anime/b.png", "static", 2, 0),
-            wall("anime/old/c.png", "static", 3, 0),
-        ],
-    );
+    let rooted = |name: &str, hue: i64| {
+        let mut item = wall(name, "static", hue, 0);
+        item["path"] = json!(resolved(&format!("/wp/{name}")));
+        item
+    };
+    seed(&mut app, &[rooted("a.png", 1), rooted("anime/b.png", 2), rooted("anime/old/c.png", 3)]);
     app
 }
 
@@ -46,11 +48,13 @@ fn new_profiles_get_ids() {
 #[test]
 fn folder_state_applies() {
     let mut app = seeded();
+    let anime = resolved("/wp/anime");
+    let old = resolved("/wp/anime/old");
     run(&mut app, ActionId::NewProfile);
-    pick_folder(&mut app, "/wp/anime/old", ProfileState::Exclude);
-    pick_folder(&mut app, "/wp/anime", ProfileState::Hide);
+    pick_folder(&mut app, &old, ProfileState::Exclude);
+    pick_folder(&mut app, &anime, ProfileState::Hide);
     let entry = &app.config.array_values("library.profiles")[0];
-    assert_eq!(entry["hide"], json!(["/wp/anime"]));
+    assert_eq!(entry["hide"], json!([anime]));
     assert_eq!(entry["exclude"], json!([]));
     app.config.save_key("library.profile", json!("new-profile"));
     app.reload_library_profile();
@@ -214,17 +218,18 @@ fn escape_keeps_old_draft() {
 fn enter_picks_word() {
     use crate::frontend::settings::{FOLDER_SEGMENT, SettingsKey, SettingsMsg};
     let mut app = seeded();
+    let anime = resolved("/wp/anime");
     run(&mut app, ActionId::NewProfile);
     open_library(&mut app, "settings-profiles-card");
     let lines = page_lines(&app);
-    let path = format!("library.profiles.0.{FOLDER_SEGMENT}.{}", folder_tag("/wp/anime"));
+    let path = format!("library.profiles.0.{FOLDER_SEGMENT}.{}", folder_tag(&anime));
     let at = lines.iter().position(|line| *line == path).expect("word row") + 1;
     let _ = update(&mut app, Message::Settings(SettingsMsg::FocusControl(at)));
     assert_eq!(app.panels.settings.focused_control, at);
     press(&mut app, SettingsKey::Activate);
     press(&mut app, SettingsKey::Down);
     press(&mut app, SettingsKey::Activate);
-    assert_eq!(app.config.array_values("library.profiles")[0]["hide"], json!(["/wp/anime"]));
+    assert_eq!(app.config.array_values("library.profiles")[0]["hide"], json!([anime]));
 }
 
 #[test]
@@ -284,8 +289,8 @@ fn tab_reaches_every_control() {
     use crate::frontend::settings::{SettingsFocus, SettingsKey, place};
     let mut app = seeded();
     run(&mut app, ActionId::NewProfile);
-    app.config.save_key(FolderKind::Source.key(), json!(["/wp", "/wp/anime"]));
-    app.config.save_key(FolderKind::Excluded.key(), json!(["/wp/old"]));
+    app.config.save_key(FolderKind::Source.key(), json!([resolved("/wp"), resolved("/wp/anime")]));
+    app.config.save_key(FolderKind::Excluded.key(), json!([resolved("/wp/old")]));
     let sections = app.place_source().place(place::LIBRARY).sections;
     assert_eq!(sections.len(), 5);
     let counts = std::collections::HashMap::from([

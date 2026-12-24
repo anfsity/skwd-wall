@@ -17,7 +17,13 @@ impl<'a> LibraryPaths<'a> {
     }
 
     pub fn renamed_static_path(self, name: &str) -> String {
-        std::path::Path::new(self.wallpaper_dir).join(name).to_string_lossy().into_owned()
+        let sep = if self.wallpaper_dir.contains('\\') { '\\' } else { '/' };
+        let dir = self.wallpaper_dir.trim_end_matches(['/', '\\']);
+        if dir.is_empty() {
+            format!("{sep}{name}")
+        } else {
+            format!("{dir}{sep}{name}")
+        }
     }
 }
 

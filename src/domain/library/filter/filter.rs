@@ -209,7 +209,7 @@ fn folder_ok(filters: &Filters, item: &Wallpaper) -> bool {
         return true;
     }
     let fp = item.folder_path();
-    if std::path::Path::new(&filters.folder).is_absolute()
+    if std::path::Path::new(&filters.folder).has_root()
         && item.kind != WallpaperKind::We
         && std::path::Path::new(&item.path).starts_with(&filters.folder)
     {

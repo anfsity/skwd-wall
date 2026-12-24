@@ -141,7 +141,7 @@ fn studio_back_and_close() {
 
 #[test]
 fn workbench_ctx_structs() {
-    let source = include_str!("../folio.rs");
+    let source = include_str!("../folio.rs").replace("\r\n", "\n");
     for shaped in [
         "pub struct SourceCtx<",
         "pub struct FocusCtx<",

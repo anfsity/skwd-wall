@@ -51,7 +51,8 @@ fn empty_library_hints() {
     let destination = skwd_config::library_destination(&config, false);
     let empty =
         hint(0, destination.as_deref(), true, true, &LibraryLoad::Ready).expect("directory hint");
-    assert!(empty.contains("/custom") && !empty.contains("/legacy"));
+    let custom = crate::app::settings_source::resolved_folder("/custom");
+    assert!(empty.contains(&custom) && !empty.contains("/legacy"));
 }
 
 #[test]

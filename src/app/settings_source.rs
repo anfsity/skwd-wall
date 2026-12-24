@@ -106,7 +106,7 @@ impl SettingsSource for Config {
                     return ExclusionScope::Empty;
                 }
                 let path = std::path::PathBuf::from(skwd_config::resolve(entry));
-                if !path.is_absolute() {
+                if !path.has_root() {
                     return ExclusionScope::Everywhere;
                 }
                 let Some(path) = skwd_config::resolve_folder(&path) else {

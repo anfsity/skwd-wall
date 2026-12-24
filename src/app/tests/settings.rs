@@ -924,8 +924,8 @@ fn process_list_edits_inline() {
 
 #[test]
 fn resolved_folder_normalizes() {
-    let home = skwd_config::home();
-    assert_eq!(crate::app::settings_source::resolved_folder("~/walls/../x/"), format!("{home}/x"));
+    let expected = crate::app::settings_source::resolved_folder("~/x");
+    assert_eq!(crate::app::settings_source::resolved_folder("~/walls/../x/"), expected);
 }
 
 #[test]
@@ -944,6 +944,7 @@ fn section_change_drops_undo() {
 #[test]
 fn chooser_preserves_legacy_paths() {
     use crate::contracts::settings::FolderKind;
+    let resolved = crate::app::settings_source::resolved_folder;
     let mut app = test_app();
     app.config.set_key(skwd_config::keys::paths::WALLPAPER, json!("/old/images"));
     app.config.set_key(skwd_config::keys::paths::VIDEO_WALLPAPER, json!("/old/videos"));
@@ -955,7 +956,7 @@ fn chooser_preserves_legacy_paths() {
     );
     assert_eq!(
         app.config.array_values(FolderKind::Source.key()),
-        [json!("/old/images"), json!("/old/videos"), json!("/extra")]
+        [json!(resolved("/old/images")), json!(resolved("/old/videos")), json!("/extra")]
     );
     assert_eq!(app.config.str_path(skwd_config::keys::paths::WALLPAPER), "/old/images");
     assert_eq!(app.config.str_path(skwd_config::keys::paths::VIDEO_WALLPAPER), "/old/videos");
@@ -964,6 +965,8 @@ fn chooser_preserves_legacy_paths() {
 #[test]
 fn chooser_reveals_scanned_folder() {
     use crate::contracts::settings::FolderKind;
+    let resolved = crate::app::settings_source::resolved_folder;
+    let new_dir = resolved("/new");
     let mut app = test_app();
     app.panels.settings.open = true;
     seed(&mut app, &[wall("/existing/old.png", "static", 1, 0)]);
@@ -973,26 +976,30 @@ fn chooser_reveals_scanned_folder() {
     app.tags.semantic.search = "mountain".into();
     app.tags.semantic.resolved = true;
     let search_generation = app.tags.semantic.generation;
-    let _ =
-        update(&mut app, Message::FolderChosen(FolderKind::Source, None, Ok(Some("/new".into()))));
-    assert_eq!(app.library_session.filters.folder, "/new");
+    let _ = update(
+        &mut app,
+        Message::FolderChosen(FolderKind::Source, None, Ok(Some(new_dir.clone().into()))),
+    );
+    assert_eq!(app.library_session.filters.folder, new_dir);
     assert!(!app.panels.settings.open);
     assert_eq!(app.library_session.filters.sort, "date");
     assert!(app.library_session.filters.kind.is_empty());
     assert!(!app.library_session.filters.favourites_only);
     assert!(app.tags.semantic.search.is_empty());
     assert_ne!(app.tags.semantic.generation, search_generation);
-    assert!(app.library_session.folder_options.contains(&"/new".into()));
+    assert!(app.library_session.folder_options.contains(&new_dir));
 
     app.on_result(
         Pending::List,
         &json!({"wallpapers": [wall("/existing/old.png", "static", 1, 0)]}),
     );
-    assert_eq!(app.library_session.filters.folder, "/new");
+    assert_eq!(app.library_session.filters.folder, new_dir);
+    let mut photo = wall("/new/photo.png", "static", 2, 0);
+    photo["path"] = json!(resolved("/new/photo.png"));
     app.on_result(Pending::List, &json!({"wallpapers": [
         wall("/existing/old.png", "static", 1, 0),
-        wall("/new/photo.png", "static", 2, 0),
-        json!({"name": "clip.mp4", "type": "video", "thumb": "/thumbs/clip.png", "video_file": "/new/clip.mp4", "hue": 3})
+        photo,
+        json!({"name": "clip.mp4", "type": "video", "thumb": "/thumbs/clip.png", "video_file": resolved("/new/clip.mp4"), "hue": 3})
     ]}));
     assert_eq!(filtered_names(&app), ["/new/photo.png", "clip.mp4"]);
 }
@@ -1000,20 +1007,24 @@ fn chooser_reveals_scanned_folder() {
 #[test]
 fn chooser_replaces_source() {
     use crate::contracts::settings::FolderKind;
+    let resolved = crate::app::settings_source::resolved_folder;
+    let new_dir = resolved("/new");
     let mut app = test_app();
     app.panels.settings.open = true;
     app.config.save_key(FolderKind::Source.key(), json!(["/old"]));
     seed(&mut app, &[wall("/old/a.png", "static", 1, 0)]);
     let _ = update(
         &mut app,
-        Message::FolderChosen(FolderKind::Source, Some(0), Ok(Some("/new".into()))),
+        Message::FolderChosen(FolderKind::Source, Some(0), Ok(Some(new_dir.clone().into()))),
     );
-    assert_eq!(app.config.array_values(FolderKind::Source.key()), [json!("/new")]);
-    assert_eq!(app.library_session.filters.folder, "/new");
+    assert_eq!(app.config.array_values(FolderKind::Source.key()), [json!(new_dir)]);
+    assert_eq!(app.library_session.filters.folder, new_dir);
     assert!(!app.panels.settings.open);
     app.on_result(Pending::List, &json!({"wallpapers": [wall("/old/a.png", "static", 1, 0)]}));
-    assert_eq!(app.library_session.filters.folder, "/new");
-    app.on_result(Pending::List, &json!({"wallpapers": [wall("/new/b.png", "static", 1, 0)]}));
+    assert_eq!(app.library_session.filters.folder, new_dir);
+    let mut b = wall("/new/b.png", "static", 1, 0);
+    b["path"] = json!(resolved("/new/b.png"));
+    app.on_result(Pending::List, &json!({"wallpapers": [b]}));
     assert_eq!(filtered_names(&app), ["/new/b.png"]);
 }
 
@@ -1065,9 +1076,10 @@ fn roots_reload_menu() {
     )
     .unwrap();
     assert!(app.adopt_external_config());
-    assert_eq!(app.library_session.folder_roots, ["/other"]);
+    let other = crate::app::settings_source::resolved_folder("/other");
+    assert_eq!(app.library_session.folder_roots, [other.as_str()]);
     assert_eq!(filtered_names(&app), ["root.png", "/other/new.png"]);
-    assert_eq!(app.library_session.folder_options, ["*", "/other"]);
+    assert_eq!(app.library_session.folder_options, ["*", other.as_str()]);
     std::fs::write(
         &app.config.config_path,
         json!({"library": {
@@ -1083,16 +1095,18 @@ fn roots_reload_menu() {
 #[test]
 fn empty_roots_reload() {
     let mut app = test_app();
-    app.library_session.filters.folder = "/wp/pending".into();
+    let pending = crate::app::settings_source::resolved_folder("/wp/pending");
+    app.library_session.filters.folder.clone_from(&pending);
     app.rebuild_folder_options();
-    assert_eq!(app.library_session.filters.folder, "/wp/pending");
+    assert_eq!(app.library_session.filters.folder, pending);
     std::fs::write(
         &app.config.config_path,
         json!({"library": {"folders": ["/other"]}}).to_string(),
     )
     .unwrap();
     assert!(app.adopt_external_config());
-    assert_eq!(app.library_session.folder_options, ["*", "/other"]);
+    let other = crate::app::settings_source::resolved_folder("/other");
+    assert_eq!(app.library_session.folder_options, ["*", other.as_str()]);
     assert_eq!(app.library_session.filters.folder, "*");
 }
 
@@ -1123,10 +1137,11 @@ fn removed_source_clears_sticky() {
     use crate::frontend::settings::{ActionId, SettingsMsg};
 
     let mut app = test_app();
+    let new_dir = crate::app::settings_source::resolved_folder("/new");
     app.config.set_key("filterBar.sticky", json!(true));
     let _ =
         update(&mut app, Message::FolderChosen(FolderKind::Source, None, Ok(Some("/new".into()))));
-    assert_eq!(app.config.last_filter_folder(), "/new");
+    assert_eq!(app.config.last_filter_folder(), new_dir);
     let _ = update(
         &mut app,
         Message::Settings(SettingsMsg::Run(ActionId::RemoveFolder(FolderKind::Source, 2))),
@@ -1171,7 +1186,8 @@ fn chooser_lists_dot_source() {
         &mut app,
         Message::FolderChosen(FolderKind::Source, None, Ok(Some("/walls/.private".into()))),
     );
-    assert!(app.library_session.folder_options.contains(&"/walls/.private".into()));
+    let private_dir = crate::app::settings_source::resolved_folder("/walls/.private");
+    assert!(app.library_session.folder_options.contains(&private_dir));
 }
 
 #[test]
@@ -1195,7 +1211,8 @@ fn manual_reveals_on_commit() {
     edit_source(&mut app, "/manual");
     assert_eq!(app.library_session.filters.folder, "*");
     let _ = update(&mut app, Message::Settings(SettingsMsg::Commit));
-    assert_eq!(app.library_session.filters.folder, "/manual");
+    let manual = crate::app::settings_source::resolved_folder("/manual");
+    assert_eq!(app.library_session.filters.folder, manual);
     assert!(!app.panels.settings.open);
     let _ = update(&mut app, Message::SetFolder("*".into()));
     app.on_result(Pending::List, &json!({"wallpapers": [wall("/manual/a.png", "static", 1, 0)]}));
@@ -1209,7 +1226,10 @@ fn manual_reveals_on_navigation() {
     app.panels.settings.open = true;
     edit_source(&mut app, "~/photos/../walls/");
     let _ = update(&mut app, Message::Settings(SettingsMsg::FocusControl(0)));
-    assert_eq!(app.library_session.filters.folder, format!("{}/walls", skwd_config::home()));
+    assert_eq!(
+        app.library_session.filters.folder,
+        crate::app::settings_source::resolved_folder("~/walls")
+    );
     assert!(app.library_session.folder_options.contains(&app.library_session.filters.folder));
 }
 
@@ -3106,7 +3126,7 @@ fn exclusion_scopes_resolve() {
         "library.excludedFolders",
         json!([format!("{home}/walls/x"), "rel", "/elsewhere", " ", "~/walls/y/", "~/walls"]),
     );
-    let inside = ExclusionScope::Inside(format!("{home}/walls"));
+    let inside = ExclusionScope::Inside(crate::app::settings_source::resolved_folder("~/walls"));
     assert_eq!(
         app.config.exclusion_scopes(),
         [

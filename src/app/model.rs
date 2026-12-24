@@ -100,7 +100,7 @@ impl App {
             .map(|folder| folder != ALL_WALLPAPERS && !shown.contains(folder))
             .collect();
         let selected = &self.library_session.filters.folder;
-        let outside_roots = std::path::Path::new(selected).is_absolute()
+        let outside_roots = std::path::Path::new(selected).has_root()
             && !self
                 .library_session
                 .folder_roots

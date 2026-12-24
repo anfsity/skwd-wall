@@ -6,16 +6,25 @@ fn press(app: &mut App, key: keyboard::Key) {
     let _ = update(app, Message::KeyPressed(key, keyboard::Modifiers::CTRL));
 }
 
+fn resolved(path: &str) -> String {
+    crate::app::settings_source::resolved_folder(path)
+}
+
 fn fixtures(app: &mut App) {
+    let rooted = |name: &str, hue: i64| {
+        let mut item = wall(name, "static", hue, 0);
+        item["path"] = json!(resolved(&format!("/wp/{name}")));
+        item
+    };
     seed(
         app,
         &[
-            wall("root.png", "static", 1, 0),
-            wall(".private/a.png", "static", 2, 0),
-            wall(".private/deep/b.png", "static", 3, 0),
-            wall("nature/a.png", "static", 4, 0),
-            wall("nature/.private/b.png", "static", 5, 0),
-            wall("zebra/a.png", "static", 6, 0),
+            rooted("root.png", 1),
+            rooted(".private/a.png", 2),
+            rooted(".private/deep/b.png", 3),
+            rooted("nature/a.png", 4),
+            rooted("nature/.private/b.png", 5),
+            rooted("zebra/a.png", 6),
         ],
     );
 }
@@ -23,11 +32,15 @@ fn fixtures(app: &mut App) {
 #[test]
 fn refreshed_folder_selection() {
     let mut app = test_app();
-    app.config.set_key("library.folders", json!(["/home/me/posters"]));
+    let posters = resolved("/home/me/posters");
+    app.config.set_key("library.folders", json!([posters]));
     let walls = [wall("/home/me/posters/a.jpg", "static", 1, 0)];
-    for (saved, expected) in
-        [("home/me/posters", "*"), ("/home/me/posters", "/home/me/posters"), ("", "*"), ("*", "*")]
-    {
+    for (saved, expected) in [
+        ("home/me/posters", "*"),
+        (posters.as_str(), posters.as_str()),
+        ("", "*"),
+        ("*", "*"),
+    ] {
         app.library_session.filters.folder = saved.into();
         seed(&mut app, &[]);
         assert_eq!(app.library_session.filters.folder, saved);
@@ -68,7 +81,7 @@ fn folder_toggle_reuses_filter_and_clears_playlist() {
     press(&mut app, keyboard::Key::Character("m".into()));
     assert_eq!(app.library_session.filters.folder, "*");
     assert_eq!(app.library_session.filtered.len(), 6);
-    let _ = update(&mut app, Message::SetFolder("/wp/nature".into()));
+    let _ = update(&mut app, Message::SetFolder(resolved("/wp/nature")));
     assert_eq!(filtered_names(&app), ["nature/a.png", "nature/.private/b.png"]);
     press(&mut app, keyboard::Key::Character("m".into()));
     assert_eq!(app.library_session.filters.folder, "*");
@@ -77,7 +90,7 @@ fn folder_toggle_reuses_filter_and_clears_playlist() {
 fn public_profile(app: &mut App) {
     app.config.set_key(
         "library.profiles",
-        json!([{"id": "public", "hide": ["/wp/nature"], "exclude": ["/wp/zebra"]}]),
+        json!([{"id": "public", "hide": [resolved("/wp/nature")], "exclude": [resolved("/wp/zebra")]}]),
     );
     app.config.set_key("library.profile", json!("public"));
 }
@@ -85,11 +98,13 @@ fn public_profile(app: &mut App) {
 #[test]
 fn show_hidden_reveals_profile() {
     let mut app = test_app();
+    let nature = resolved("/wp/nature");
+    let zebra = resolved("/wp/zebra");
     public_profile(&mut app);
     fixtures(&mut app);
     let catalog = app.library_session.library.catalog().items.clone();
     assert_eq!(filtered_names(&app), ["root.png", ".private/a.png", ".private/deep/b.png"]);
-    assert!(!app.library_session.folder_options.iter().any(|folder| folder == "/wp/nature"));
+    assert!(!app.library_session.folder_options.iter().any(|folder| folder == &nature));
     press(&mut app, keyboard::Key::Character("h".into()));
     assert!(app.library_session.filters.reveal);
     assert_eq!(
@@ -102,9 +117,9 @@ fn show_hidden_reveals_profile() {
             "nature/.private/b.png"
         ]
     );
-    assert!(app.library_session.folder_options.iter().any(|folder| folder == "/wp/nature"));
-    assert!(!app.library_session.folder_options.iter().any(|folder| folder == "/wp/zebra"));
-    let _ = update(&mut app, Message::SetFolder("/wp/nature".into()));
+    assert!(app.library_session.folder_options.iter().any(|folder| folder == &nature));
+    assert!(!app.library_session.folder_options.iter().any(|folder| folder == &zebra));
+    let _ = update(&mut app, Message::SetFolder(nature));
     press(&mut app, keyboard::Key::Character("h".into()));
     assert!(!app.library_session.filters.reveal);
     assert_eq!(app.library_session.filters.folder, "*");
@@ -194,5 +209,5 @@ fn empty_library_folder_shortcuts_are_valid() {
     press(&mut app, keyboard::Key::Named(Named::ArrowLeft));
     press(&mut app, keyboard::Key::Character("h".into()));
     assert!(app.library_session.filtered.is_empty());
-    assert_eq!(app.library_session.folder_options, ["*", "/wp", "/vids"]);
+    assert_eq!(app.library_session.folder_options, ["*", &resolved("/wp"), &resolved("/vids")]);
 }

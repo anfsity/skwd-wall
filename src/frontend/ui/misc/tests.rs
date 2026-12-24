@@ -160,7 +160,12 @@ fn style_ratchet() {
             if path.extension().is_none_or(|ext| ext != "rs") {
                 continue;
             }
-            let rel = path.strip_prefix(&src).unwrap_or(&path).display().to_string();
+            let rel = path
+                .strip_prefix(&src)
+                .unwrap_or(&path)
+                .display()
+                .to_string()
+                .replace('\\', "/");
             if rel.ends_with("tests.rs") {
                 continue;
             }
@@ -214,7 +219,12 @@ fn walk_sources(body: &mut dyn FnMut(&str, &str)) {
             if path.extension().is_none_or(|extension| extension != "rs") {
                 continue;
             }
-            let rel = path.strip_prefix(&src).unwrap_or(&path).display().to_string();
+            let rel = path
+                .strip_prefix(&src)
+                .unwrap_or(&path)
+                .display()
+                .to_string()
+                .replace('\\', "/");
             if rel.ends_with("tests.rs") {
                 continue;
             }

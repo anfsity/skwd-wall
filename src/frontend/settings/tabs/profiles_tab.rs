@@ -124,7 +124,7 @@ fn tree(
     let never_scanned = never_scanned
         .iter()
         .flat_map(|entry| {
-            if std::path::Path::new(entry).is_absolute() {
+            if std::path::Path::new(entry).has_root() {
                 vec![entry.clone()]
             } else {
                 roots.iter().map(|root| format!("{}/{entry}", folders[*root])).collect()
