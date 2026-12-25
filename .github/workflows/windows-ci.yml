@@ -70,11 +70,15 @@ jobs:
             skwd-wall -> target
             skwd-deck -> target
 
-      - name: Validate Windows installer scripts
+      - name: Validate Windows packaging & installer scripts
         shell: pwsh
         working-directory: skwd-wall
         run: |
-          foreach ($file in @('scripts/install-windows.ps1', 'scripts/uninstall-windows.ps1')) {
+          foreach ($file in @(
+            'scripts/install-windows.ps1',
+            'scripts/uninstall-windows.ps1',
+            'scripts/package-windows.ps1'
+          )) {
             $tokens = $null
             $errors = $null
             [void][System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $file), [ref]$tokens, [ref]$errors)
@@ -107,15 +111,38 @@ jobs:
         working-directory: skwd-wall
         run: cargo test
 
+      - name: Build Steam Workshop helper (skwd-steam)
+        shell: pwsh
+        working-directory: skwd-deck
+        run: cargo build --release -p skwd-steam
+
       - name: Build release binary
         shell: pwsh
         working-directory: skwd-wall
         run: cargo build --release --bin skwd-wall
 
+      - name: Ensure Inno Setup is available
+        shell: pwsh
+        run: |
+          $hasIscc = (Get-Command iscc -ErrorAction SilentlyContinue) -or
+            (Test-Path -LiteralPath 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe') -or
+            (Test-Path -LiteralPath 'C:\Program Files\Inno Setup 6\ISCC.exe')
+          if (-not $hasIscc) {
+            choco install innosetup --no-progress -y
+          }
+
+      - name: Package Windows release artifacts
+        shell: pwsh
+        working-directory: skwd-wall
+        run: .\scripts\package-windows.ps1 -OutDir dist -RequireInstaller
+
       - name: Upload Windows release artifact
         uses: actions/upload-artifact@v4
         with:
           name: skwd-wall-windows-x86_64
-          path: skwd-wall/target/release/skwd-wall.exe
+          path: |
+            skwd-wall/dist/*.exe
+            skwd-wall/dist/*.zip
+            skwd-wall/dist/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 14

@@ -13,11 +13,18 @@ $ErrorActionPreference = 'Stop'
 
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $customBinary = -not [string]::IsNullOrWhiteSpace($BinaryPath)
-if (-not $customBinary) {
+$bundledWallExe = Join-Path $PSScriptRoot 'skwd-wall.exe'
+$isBundled = (-not $customBinary) -and (-not $Build) -and (Test-Path -LiteralPath $bundledWallExe -PathType Leaf)
+
+if ($isBundled) {
+    $BinaryPath = $bundledWallExe
+} elseif (-not $customBinary) {
     $BinaryPath = Join-Path $repoRoot 'target\release\skwd-wall.exe'
 }
 
-$shouldBuildWall = $Build -or (-not $SkipBuild -and -not $customBinary) -or (-not (Test-Path -LiteralPath $BinaryPath))
+$shouldBuildWall = (-not $isBundled) -and (
+    $Build -or (-not $SkipBuild -and -not $customBinary) -or (-not (Test-Path -LiteralPath $BinaryPath))
+)
 if ($shouldBuildWall) {
     Write-Host 'Building release binary (cargo build --release --bin skwd-wall)...'
     Push-Location $repoRoot
@@ -37,16 +44,17 @@ if (-not (Test-Path -LiteralPath $BinaryPath)) {
 
 $installedExe = Join-Path $InstallDir 'skwd-wall.exe'
 
-# Stop any running instance launched from the target install directory before replacing it.
-$running = Get-Process -Name 'skwd-wall' -ErrorAction SilentlyContinue | Where-Object {
+# Stop any running instances launched from the target install directory before replacing files.
+$installDirPrefix = $InstallDir.TrimEnd('\') + '\'
+$running = Get-Process -Name 'skwd-wall', 'skwd-steam' -ErrorAction SilentlyContinue | Where-Object {
     try {
-        $_.Path -and ($_.Path.Equals($installedExe, [System.StringComparison]::OrdinalIgnoreCase))
+        $_.Path -and $_.Path.StartsWith($installDirPrefix, [System.StringComparison]::OrdinalIgnoreCase)
     } catch {
         $false
     }
 }
 if ($running) {
-    Write-Host 'Stopping existing installed skwd-wall instance...'
+    Write-Host 'Stopping existing installed skwd-wall processes...'
     $running | Stop-Process -Force
     Start-Sleep -Milliseconds 300
 }
@@ -56,14 +64,20 @@ Copy-Item -LiteralPath $BinaryPath -Destination $installedExe -Force
 Write-Host "Installed: $installedExe"
 
 # Optionally install skwd-steam.exe + steam_api64.dll for Steam Workshop browsing/downloading.
-$deckRoot = Join-Path (Split-Path -Parent $repoRoot) 'skwd-deck'
-$steamHelperExe = Join-Path $deckRoot 'target\release\skwd-steam.exe'
-$steamApiDll = Join-Path $deckRoot 'target\release\steam_api64.dll'
-$shouldBuildSteam = (Test-Path -LiteralPath (Join-Path $deckRoot 'Cargo.toml')) -and (
-    $Build -or (-not $SkipBuild -and -not $customBinary) -or
-    (-not (Test-Path -LiteralPath $steamHelperExe)) -or
-    (-not (Test-Path -LiteralPath $steamApiDll))
-)
+if ($isBundled) {
+    $steamHelperExe = Join-Path $PSScriptRoot 'skwd-steam.exe'
+    $steamApiDll = Join-Path $PSScriptRoot 'steam_api64.dll'
+    $shouldBuildSteam = $false
+} else {
+    $deckRoot = Join-Path (Split-Path -Parent $repoRoot) 'skwd-deck'
+    $steamHelperExe = Join-Path $deckRoot 'target\release\skwd-steam.exe'
+    $steamApiDll = Join-Path $deckRoot 'target\release\steam_api64.dll'
+    $shouldBuildSteam = (Test-Path -LiteralPath (Join-Path $deckRoot 'Cargo.toml')) -and (
+        $Build -or (-not $SkipBuild -and -not $customBinary) -or
+        (-not (Test-Path -LiteralPath $steamHelperExe)) -or
+        (-not (Test-Path -LiteralPath $steamApiDll))
+    )
+}
 if ($shouldBuildSteam) {
     Write-Host 'Building Steam Workshop helper (skwd-steam)...'
     Push-Location $deckRoot

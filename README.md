@@ -29,6 +29,16 @@ A lightweight, GPU-rendered wallpaper picker and manager for Windows, ported fro
 - Wallpapers are unified across Windows virtual desktops (no per-virtual-desktop wallpapers).
 - Linux-only features from upstream (Wayland compositor integrations, desktop shader transitions, playlists/schedules daemon, semantic search, and YouTube `yt-dlp` download) are not available on Windows.
 
+## Download & Install
+
+Prebuilt Windows (`x86_64`) packages are published on [GitHub Releases](https://github.com/anfsity/skwd-wall/releases). Both packages bundle `skwd-wall.exe`, `skwd-steam.exe`, and `steam_api64.dll` for Steam Workshop support:
+
+- **Installer (`skwd-wall-<version>-windows-x86_64-setup.exe`)** *(Recommended)* — Per-user graphical installer (installs to `%LOCALAPPDATA%\Programs\skwd-wall`, creates Start Menu shortcut, optional login autostart, and standard Windows uninstaller).
+- **Portable ZIP (`skwd-wall-<version>-windows-x86_64-portable.zip`)** — Extract and run `skwd-wall.exe` directly, or run `.\install-windows.ps1 -Launch` inside the extracted folder without needing Rust installed.
+- **Checksums (`SHA256SUMS.txt`)** — SHA-256 hashes for verifying downloads.
+
+Press `Ctrl+Win+T` (or click the system tray icon) to toggle the picker. You can also toggle **Start with Windows** anytime from the tray menu, or run `skwd-wall.exe --minimized` / `--enable-autostart` / `--disable-autostart`.
+
 ## Building from Source
 
 ### Prerequisites
@@ -69,8 +79,6 @@ Run `.\target\release\skwd-wall.exe` directly, or install it to `%LOCALAPPDATA%\
 # Uninstall (preserves config and cache unless -PurgeData is passed)
 .\scripts\uninstall-windows.ps1
 ```
-
-Press `Ctrl+Win+T` (or click the system tray icon) to toggle the picker. You can also toggle **Start with Windows** anytime from the tray menu, or run `skwd-wall.exe --minimized` / `--enable-autostart` / `--disable-autostart`.
 
 ## Configuration
 
